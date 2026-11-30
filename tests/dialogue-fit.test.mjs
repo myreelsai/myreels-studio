@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   auditDialogueFit,
+  buildDialogueFitQuestion,
   detectLanguage,
   extractDialogueLines,
   estimateSpeechSeconds,
@@ -38,6 +39,14 @@ test('台词能容纳时不报警', () => {
   const fit = auditDialogueFit(shot);
   assert.equal(fit.fits, true);
   assert.equal(fit.overflowSec, 0);
+});
+
+test('超长确认先询问是否同意修改台词', () => {
+  const fit = auditDialogueFit({ shotNo: 2, durationSeconds: 5, prompt: `{${'字'.repeat(40)}}` });
+  const question = buildDialogueFitQuestion(fit);
+  assert.match(question.question, /是否同意修改台词/);
+  assert.equal(question.options[0].label, '同意修改台词');
+  assert.ok(question.options.filter((o) => o.label.startsWith('不同意')).length >= 2);
 });
 
 test('无台词的分镜不误报', () => {
