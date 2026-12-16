@@ -249,6 +249,20 @@ myreels_snapshot runId=<接入返回的 runId>
 - 项目设置、画风、比例和预算确认
 - 剧本优化前后的剧情保真检查
 
+**剧本分析模式（与 WebUI 同步）**
+
+WebUI 的「剧本分析模式」是三选一，插件读写同一个字段 `scriptAnalyzerScriptMode`：
+
+| 值 | 下拉项 | 含义 |
+| --- | --- | --- |
+| 0 | 普通本 | 分场 + 人物 + △动作 + 台词，不涉及分镜结构 |
+| 1 | 导演本（直通） | 已是规范导演本（分镜N + 时间码 + 8 字段），直接送入分析 |
+| 2 | 导演本（编译） | 导演本草稿（有分镜编号但不规范），先编译再分析 |
+
+- 旧字段 `scriptAnalyzerIsDirectorScript`（布尔）继续兼容：读取时作为兜底，写回时同步一份。
+- 设置页、`run_start` 的 `scriptAnalyzerScriptMode`、`script_check classify` 的推荐值都用这套 0/1/2。
+- 值为 0 时提交 `script_processing_mode=script_standard`；1 或 2 提交 `director_storyboard`。
+
 ### 资产
 
 - 角色、场景、物品、生物资产
