@@ -251,17 +251,18 @@ myreels_snapshot runId=<接入返回的 runId>
 
 **剧本分析模式（与 WebUI 同步）**
 
-WebUI 的「剧本分析模式」是三选一，插件读写同一个字段 `scriptAnalyzerScriptMode`：
+权威定义来自分析工具 schema：`GET /api/v1/tools/story-analyzer-analysis` 的 `userInputSchema.script_mode`。插件读写项目 metadata 里的 `scriptAnalyzerScriptMode`：
 
-| 值 | 下拉项 | 含义 |
+| 值 | 下拉项 | 含义（来自 schema description） |
 | --- | --- | --- |
-| 0 | 普通本 | 分场 + 人物 + △动作 + 台词，不涉及分镜结构 |
-| 1 | 导演本（直通） | 已是规范导演本（分镜N + 时间码 + 8 字段），直接送入分析 |
-| 2 | 导演本（编译） | 导演本草稿（有分镜编号但不规范），先编译再分析 |
+| 0 | 普通本 | 完整自动分析 |
+| 1 | 导演本（直通） | 导演正文基本原样作为分镜 |
+| 2 | 导演本（编译） | 锁定导演本镜头结构，由 LLM 补全成标准视频提示词 |
 
+- 设置页的下拉选项直接读线上 schema，MyReels 再改文案或取值时插件自动跟随；读不到时回退内置表。
 - 旧字段 `scriptAnalyzerIsDirectorScript`（布尔）继续兼容：读取时作为兜底，写回时同步一份。
 - 设置页、`run_start` 的 `scriptAnalyzerScriptMode`、`script_check classify` 的推荐值都用这套 0/1/2。
-- 值为 0 时提交 `script_processing_mode=script_standard`；1 或 2 提交 `director_storyboard`。
+- 提交分析时带 `script_mode`（0/1/2）与 `script_processing_mode`；值为 0 时后者为 `script_standard`，1 或 2 时为 `director_storyboard`。
 
 ### 资产
 

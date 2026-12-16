@@ -13,6 +13,8 @@ import {
 } from '../lib/story/script-mode.js';
 import { analysisSettingsFromMetadata, analysisSettingsText } from '../lib/story/analysis.js';
 import { classifyScript } from '../lib/story/script-format.js';
+import { scriptModeOptions, defaultScriptAnalysisMode } from '../lib/story/script-mode.js';
+import { buildAnalyzeRequest } from '../lib/story/client.js';
 
 test('剧本分析模式三选一：普通本 / 导演本（直通）/ 导演本（编译）', () => {
   assert.deepEqual(
@@ -111,4 +113,61 @@ test('剧本鉴定推荐模式：规范导演本直通、草稿编译、其余�
 
   const normal = classifyScript('第1集\n【客厅】\n人物：甲\n△甲坐下');
   assert.equal(normal.recommendedScriptMode, 0);
+});
+test('从分析工具 schema 读取下拉选项，缺失时回退内置表', () => {
+  // 与 /api/v1/tools/story-analyzer-analysis 线上 schema 一致
+  const tool = {
+    userInputSchema: {
+      script_mode: {
+        type: 'select',
+        label: '剧本分析模式',
+        default: 0,
+        options: [
+          { label: '普通本', value: 0 },
+          { label: '导演本（直通）', value: 1 },
+          { label: '导演本（编译）', value: 2 },
+        ],
+      },
+    },
+  };
+  const options = scriptModeOptions(tool);
+  assert.deepEqual(options.map((o) => [o.value, o.label]), [
+    [0, '普通本'],
+    [1, '导演本（直通）'],
+    [2, '导演本（编译）'],
+  ]);
+  assert.equal(options[1].key, 'director_direct');
+  assert.equal(defaultScriptAnalysisMode(tool), 0);
+
+  // 没有 schema 时用内置表
+  assert.equal(scriptModeOptions(null).length, 3);
+  assert.equal(defaultScriptAnalysisMode(null), 0);
+
+  // schema 换成别的取值也能跟上
+  const custom = { userInputSchema: { script_mode: { default: 1, options: [{ label: '甲', value: 1 }] } } };
+  assert.deepEqual(scriptModeOptions(custom).map((o) => [o.value, o.label]), [[1, '甲']]);
+  assert.equal(defaultScriptAnalysisMode(custom), 1);
+});
+
+test('分析请求带 script_mode（数字）并保留旧 is_director_script', () => {
+  const body = buildAnalyzeRequest({
+    text: '第1集\n【客厅】\n人物：甲\n△甲坐下',
+    stylePrompt: '',
+    mode: 'director_storyboard',
+    episodeNo: 1,
+    analysis: { scriptMode: 2, isDirectorScript: true },
+  });
+  assert.equal(body.script_mode, 2);
+  assert.equal(body.is_director_script, true);
+  assert.equal(body.script_processing_mode, 'director_storyboard');
+
+  const normal = buildAnalyzeRequest({
+    text: 'x',
+    stylePrompt: '',
+    mode: 'script_standard',
+    episodeNo: 1,
+    analysis: { scriptMode: 0, isDirectorScript: false },
+  });
+  assert.equal(normal.script_mode, 0);
+  assert.equal(normal.is_director_script, false);
 });
