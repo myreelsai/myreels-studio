@@ -171,3 +171,17 @@ test('分析请求带 script_mode（数字）并保留旧 is_director_script', (
   assert.equal(normal.script_mode, 0);
   assert.equal(normal.is_director_script, false);
 });
+
+test('旧布尔以字符串形式存在时也能正确识别（表单 POST / 历史 metadata）', () => {
+  assert.equal(normalizeScriptAnalysisMode('true'), 1);
+  assert.equal(normalizeScriptAnalysisMode('false'), 0);
+  assert.equal(normalizeScriptAnalysisMode('TRUE'), 1);
+  assert.equal(resolveScriptAnalysisMode({ scriptAnalyzerIsDirectorScript: 'true' }).value, 1);
+  assert.equal(resolveScriptAnalysisMode({ scriptAnalyzerIsDirectorScript: 'false' }).value, 0);
+  assert.equal(scriptAnalysisModeMetadataPatch('false').scriptAnalyzerIsDirectorScript, false);
+  assert.equal(scriptAnalysisModeMetadataPatch('true').scriptAnalyzerScriptMode, 1);
+  // 新字段是 0 时不能被当成「缺省」
+  assert.equal(resolveScriptAnalysisMode({ scriptAnalyzerScriptMode: 0 }).source, 'scriptAnalyzerScriptMode');
+  assert.equal(resolveScriptAnalysisMode({ scriptAnalyzerScriptMode: '0' }).value, 0);
+  assert.equal(resolveScriptProcessingMode({ scriptAnalyzerScriptMode: 0, scriptProcessingMode: 'director_storyboard' }), 'script_standard');
+});
