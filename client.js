@@ -599,19 +599,6 @@ window.__ModuleLoader__.load({
               h('div', { style: styles.detailHead },
                 h('div', { style: styles.detailTitle }, `${t('detailTitle')} · ${selected.slice(0, 8)}`),
                 h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
-            site
-              ? h('select', {
-                  value: site,
-                  disabled: siteSaving || !siteEditable,
-                  title: t('siteSwitch') + ' · ' + t('siteSwitchHint'),
-                  'aria-label': t('siteSwitch'),
-                  onChange: (event) => changeSite(event.target.value),
-                  style: styles.siteSelect,
-                },
-                  h('option', { value: 'tv' }, t('siteTv')),
-                  h('option', { value: 'ai' }, t('siteAi')),
-                )
-              : null,
                   detail.data?.reportExists
                     ? h('button', { type: 'button', style: styles.button, onClick: () => openReport(selected) }, t('viewReport'))
                     : null,
@@ -663,19 +650,6 @@ window.__ModuleLoader__.load({
               h('div', { style: styles.projectEmbedHead },
                 h('div', { style: styles.detailTitle }, embedKind === 'settings' ? t('projectSettings') : t('previewAssets')),
                 h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
-            site
-              ? h('select', {
-                  value: site,
-                  disabled: siteSaving || !siteEditable,
-                  title: t('siteSwitch') + ' · ' + t('siteSwitchHint'),
-                  'aria-label': t('siteSwitch'),
-                  onChange: (event) => changeSite(event.target.value),
-                  style: styles.siteSelect,
-                },
-                  h('option', { value: 'tv' }, t('siteTv')),
-                  h('option', { value: 'ai' }, t('siteAi')),
-                )
-              : null,
                   embedKind === 'settings'
                     ? h('button', {
                         type: 'button',
@@ -765,19 +739,6 @@ window.__ModuleLoader__.load({
                 h('div', { style: styles.authHead },
                   h('div', { style: styles.detailTitle }, t('loginTitle')),
                   h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
-            site
-              ? h('select', {
-                  value: site,
-                  disabled: siteSaving || !siteEditable,
-                  title: t('siteSwitch') + ' · ' + t('siteSwitchHint'),
-                  'aria-label': t('siteSwitch'),
-                  onChange: (event) => changeSite(event.target.value),
-                  style: styles.siteSelect,
-                },
-                  h('option', { value: 'tv' }, t('siteTv')),
-                  h('option', { value: 'ai' }, t('siteAi')),
-                )
-              : null,
                     h('button', { type: 'button', style: styles.button, onClick: openExternalLogin }, t('openInBrowser')),
                     h('button', { type: 'button', style: styles.button, onClick: () => setAuthOpen(false) }, t('close')),
                   ),
