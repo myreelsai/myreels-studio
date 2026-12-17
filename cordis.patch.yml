@@ -1,8 +1,10 @@
 # MyReels Studio host bundle. Secrets are read from env/settings (see README).
+# 站点切换：改 site 即可（tv = 中国站 myreels.tv，ai = 国际站 myreels.ai）；
+# 面板右上角的站点下拉框改的就是这一项，写回本文件的 config。
+# 需要指向自定义/测试环境时再填 baseUrl，它会覆盖 api/auth/gen 三个地址。
 - insert:
     - id: myreels-studio
       name: "@local/myreels-studio"
       config:
-        baseUrl: https://api.myreels.tv
-        webBaseUrl: https://myreels.tv
+        site: tv
         publicApiKey: ""

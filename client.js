@@ -50,6 +50,19 @@ window.__ModuleLoader__.load({
         const [authTimedOut, setAuthTimedOut] = useState(false);
         const [authExternal, setAuthExternal] = useState(false);
         const [authFrameKey, setAuthFrameKey] = useState(0);
+        const [site, setSite] = useState('');
+        useEffect(() => {
+          fetch('/plugins/myreels-studio/site', { credentials: 'same-origin' })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((json) => {
+              if (!json || !json.ok || !json.site) return;
+              setSite(json.site);
+              setSiteEditable(json.canEdit !== false);
+            })
+            .catch(() => {});
+        }, []);
+        const [siteSaving, setSiteSaving] = useState(false);
+        const [siteEditable, setSiteEditable] = useState(true);
         const [authCallbackUrl, setAuthCallbackUrl] = useState('');
         const [authCallbackPending, setAuthCallbackPending] = useState(false);
         const [authCallbackError, setAuthCallbackError] = useState('');
@@ -217,6 +230,30 @@ window.__ModuleLoader__.load({
         };
         // DSH 0.3 会拦截跨站回调（浏览器从 myreels.tv 跳回 127.0.0.1 显示 forbidden），
         // 这里允许把地址栏里的回调链接粘回来，由同源 POST 完成兑换。
+        // 站点切换：写回插件配置（tv / ai），插件重启后生效，界面随后自动刷新。
+        const changeSite = async (next) => {
+          const target = String(next || '').trim();
+          if (!target || target === site || siteSaving) return;
+          setSiteSaving(true);
+          const previous = site;
+          setSite(target);
+          try {
+            const res = await fetch('/plugins/myreels-studio/site', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: new URLSearchParams({ site: target }).toString(),
+            });
+            const json = await res.json().catch(() => null);
+            if (!res.ok || !json?.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+            setData((prev) => ({ ...prev, error: '' }));
+            setTimeout(() => { try { location.reload(); } catch (e) {} }, 1200);
+          } catch (err) {
+            setSite(previous);
+            setData((prev) => ({ ...prev, error: String(err?.message || err) }));
+          } finally {
+            setSiteSaving(false);
+          }
+        };
         const submitAuthCallback = async () => {
           const value = String(authCallbackUrl || '').trim();
           if (!value) {
@@ -370,7 +407,20 @@ window.__ModuleLoader__.load({
                 )
               : null,
           ),
-          h('div', { style: { display: 'flex', gap: '8px' } },
+          h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+            site
+              ? h('select', {
+                  value: site,
+                  disabled: siteSaving || !siteEditable,
+                  title: t('siteSwitch') + ' · ' + t('siteSwitchHint'),
+                  'aria-label': t('siteSwitch'),
+                  onChange: (event) => changeSite(event.target.value),
+                  style: styles.siteSelect,
+                },
+                  h('option', { value: 'tv' }, t('siteTv')),
+                  h('option', { value: 'ai' }, t('siteAi')),
+                )
+              : null,
             data.autonomy && !loggedOut
               ? h('button', {
                   type: 'button',
@@ -530,7 +580,20 @@ window.__ModuleLoader__.load({
           ? h('div', { style: styles.detail },
               h('div', { style: styles.detailHead },
                 h('div', { style: styles.detailTitle }, `${t('detailTitle')} · ${selected.slice(0, 8)}`),
-                h('div', { style: { display: 'flex', gap: '8px' } },
+                h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+            site
+              ? h('select', {
+                  value: site,
+                  disabled: siteSaving || !siteEditable,
+                  title: t('siteSwitch') + ' · ' + t('siteSwitchHint'),
+                  'aria-label': t('siteSwitch'),
+                  onChange: (event) => changeSite(event.target.value),
+                  style: styles.siteSelect,
+                },
+                  h('option', { value: 'tv' }, t('siteTv')),
+                  h('option', { value: 'ai' }, t('siteAi')),
+                )
+              : null,
                   detail.data?.reportExists
                     ? h('button', { type: 'button', style: styles.button, onClick: () => openReport(selected) }, t('viewReport'))
                     : null,
@@ -581,7 +644,20 @@ window.__ModuleLoader__.load({
           ? h('div', { style: styles.projectEmbed },
               h('div', { style: styles.projectEmbedHead },
                 h('div', { style: styles.detailTitle }, embedKind === 'settings' ? t('projectSettings') : t('previewAssets')),
-                h('div', { style: { display: 'flex', gap: '8px' } },
+                h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+            site
+              ? h('select', {
+                  value: site,
+                  disabled: siteSaving || !siteEditable,
+                  title: t('siteSwitch') + ' · ' + t('siteSwitchHint'),
+                  'aria-label': t('siteSwitch'),
+                  onChange: (event) => changeSite(event.target.value),
+                  style: styles.siteSelect,
+                },
+                  h('option', { value: 'tv' }, t('siteTv')),
+                  h('option', { value: 'ai' }, t('siteAi')),
+                )
+              : null,
                   embedKind === 'settings'
                     ? h('button', {
                         type: 'button',
@@ -670,7 +746,20 @@ window.__ModuleLoader__.load({
               h('div', { style: styles.authCard },
                 h('div', { style: styles.authHead },
                   h('div', { style: styles.detailTitle }, t('loginTitle')),
-                  h('div', { style: { display: 'flex', gap: '8px' } },
+                  h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+            site
+              ? h('select', {
+                  value: site,
+                  disabled: siteSaving || !siteEditable,
+                  title: t('siteSwitch') + ' · ' + t('siteSwitchHint'),
+                  'aria-label': t('siteSwitch'),
+                  onChange: (event) => changeSite(event.target.value),
+                  style: styles.siteSelect,
+                },
+                  h('option', { value: 'tv' }, t('siteTv')),
+                  h('option', { value: 'ai' }, t('siteAi')),
+                )
+              : null,
                     h('button', { type: 'button', style: styles.button, onClick: openExternalLogin }, t('openInBrowser')),
                     h('button', { type: 'button', style: styles.button, onClick: () => setAuthOpen(false) }, t('close')),
                   ),
@@ -781,6 +870,10 @@ window.__ModuleLoader__.load({
           loggingOut: 'Signing out...',
           logoutConfirm: 'Log out of MyReels Studio on this device? Project files are not deleted.',
           loggedOutTitle: 'Logged out',
+          siteSwitch: 'Site',
+          siteSwitchHint: 'Switch between myreels.tv (China) and myreels.ai (international); the plugin restarts and you sign in again',
+          siteTv: 'myreels.tv (CN)',
+          siteAi: 'myreels.ai (Intl)',
           authCallbackHint: 'After authorizing in the browser, if the page shows “forbidden”: click the address bar and press Enter once — sign-in then completes. If that still fails, paste the whole address bar link (it contains code= and state=) here.',
           authCallbackPlaceholder: 'Paste the callback link here',
           authCallbackSubmit: 'Finish sign-in',
@@ -852,6 +945,10 @@ window.__ModuleLoader__.load({
           loggingOut: '正在退出…',
           logoutConfirm: '退出 MyReels Studio 插件登录？不会删除项目文件。',
           loggedOutTitle: '已退出登录',
+          siteSwitch: '站点',
+          siteSwitchHint: '在 myreels.tv（中国站）与 myreels.ai（国际站）之间切换；切换后插件会重启，需要重新登录',
+          siteTv: 'myreels.tv（中国站）',
+          siteAi: 'myreels.ai（国际站）',
           authCallbackHint: '在浏览器完成授权后，如果页面显示「forbidden」：点一下地址栏、直接按回车（让浏览器把这次访问当成地址栏输入），登录就会完成。若仍然不行，把地址栏里的整条链接（含 code= 与 state=）粘贴到这里。',
           authCallbackPlaceholder: '粘贴回调链接',
           authCallbackSubmit: '完成登录',
@@ -979,6 +1076,7 @@ window.__ModuleLoader__.load({
           currentBadge: { flex: '0 0 auto', fontSize: '10px', lineHeight: '16px', color: '#1d4ed8', background: '#dbeafe', border: '1px solid #bfdbfe', borderRadius: '999px', padding: '0 6px', fontWeight: 500 },
           badge: { display: 'inline-block', padding: '2px 8px', borderRadius: '999px', border: '1px solid', fontSize: '12px', lineHeight: '18px' },
           muted: { padding: '24px 0', color: 'var(--dsw-alias-label-secondary)', fontSize: '13px' },
+          siteSelect: { padding: '3px 6px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l1)', background: 'transparent', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', cursor: 'pointer' },
           authCallbackHint: { marginTop: '14px', fontSize: '12px', lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' },
           authCallbackRow: { display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' },
           authCallbackInput: { flex: '1 1 260px', minWidth: '200px', padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-base)', color: 'var(--dsw-alias-label-primary)', fontSize: '12px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
