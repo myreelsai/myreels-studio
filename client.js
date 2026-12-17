@@ -467,6 +467,7 @@ window.__ModuleLoader__.load({
           body = h('div', { style: styles.settings },
             h('div', { style: styles.detailTitle }, t('loggedOutTitle')),
             h('div', { style: styles.muted }, t('loggedOutHint')),
+            data.error ? h('div', { style: styles.error }, data.error) : null,
             h('div', { style: styles.authCallbackHint }, t('authCallbackHint')),
             h('div', { style: styles.authCallbackRow },
               h('input', {
