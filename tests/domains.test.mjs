@@ -95,3 +95,32 @@ test('页面文案的站点名跟随配置', () => {
   assert.equal(siteLabelFor(''), 'myreels.tv');
   assert.equal(siteLabelFor('not a url'), 'myreels.tv');
 });
+test('URL 尾斜杠与大小写都不影响解析', () => {
+  const cfg = configOf({ baseUrl: 'https://api.myreels.ai/' });
+  assert.equal(cfg.apiBaseUrl, 'https://api.myreels.ai');
+  assert.equal(cfg.webBaseUrl, 'https://myreels.ai');
+
+  const upper = configOf({ apiBaseUrl: 'https://API.MYREELS.AI' });
+  assert.equal(upper.site, 'ai');
+  assert.equal(upper.webBaseUrl, 'https://myreels.ai');
+
+  const webSlash = configOf({ site: 'ai', webBaseUrl: 'https://myreels.ai/' });
+  assert.equal(webSlash.webBaseUrl, 'https://myreels.ai');
+});
+
+test('非法/异常配置不会抛错', () => {
+  assert.doesNotThrow(() => configOf(null));
+  assert.doesNotThrow(() => configOf({ site: 123, baseUrl: 456 }));
+  const weird = configOf({ site: true, baseUrl: '' });
+  assert.equal(weird.site, 'tv');
+  assert.equal(weird.apiBaseUrl, 'https://api.myreels.tv');
+});
+test('site 以最终 API 地址为准（baseUrl 指向 .ai 时不能报 tv）', () => {
+  assert.equal(configOf({ baseUrl: 'https://api.myreels.ai' }).site, 'ai');
+  assert.equal(configOf({ baseUrl: 'https://api.myreels.tv' }).site, 'tv');
+  assert.equal(configOf({ apiBaseUrl: 'https://api.myreels.ai' }).site, 'ai');
+  // 冲突时以实际请求地址为准
+  assert.equal(configOf({ site: 'ai', baseUrl: 'https://api.myreels.tv' }).site, 'tv');
+  // 自定义地址看不出站点时，尊重显式配置
+  assert.equal(configOf({ site: 'ai', baseUrl: 'http://127.0.0.1:5000' }).site, 'ai');
+});

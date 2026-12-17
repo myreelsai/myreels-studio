@@ -240,6 +240,25 @@ myreels_snapshot runId=<接入返回的 runId>
 - 扫码登录如果停在成功页，改用「在浏览器中打开」完成
 - 「退出登录」只清除插件登录态，不删除项目文件
 
+## 站点切换（myreels.tv / myreels.ai）
+
+插件按站点区分 API、登录页和媒体域名，默认 `tv`（中国站）：
+
+| site | API | 登录页 | 媒体 |
+| --- | --- | --- | --- |
+| `tv` | api.myreels.tv | myreels.tv | image.myreels.tv |
+| `ai` | api.myreels.ai | myreels.ai | image.myreels.ai |
+
+切换方式二选一，效果相同：
+
+- 面板右上角的下拉框（推荐）：写回插件配置，插件重启一次，本地登录态会被清除，需要重新登录
+- 改 `cordis.patch.yml` 的 `site`：适合脚本化/首次安装时预置
+
+补充说明：
+
+- `webBaseUrl`、`mediaHost` 由 API 域名自动推导，不需要单独配；`baseUrl` 只在需要指向自定义/测试环境时使用，它会覆盖 `site`
+- 切换站点后旧 run 仍指向原站点的项目 id，接口会 404，但本地文件不会丢；两边数据不互通，不会自动迁移
+
 ## 主要能力
 
 ### 剧本与项目
