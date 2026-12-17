@@ -321,6 +321,8 @@ window.__ModuleLoader__.load({
                 return '';
               }
             })();
+            // 官方站白名单只用于接收登录页发来的 postMessage（两条都要放行，
+            // 否则切站点后回调消息会被丢掉）；是否真的登录成功由服务端登录态决定。
             const officialOrigin = origin === 'https://myreels.tv' || origin === 'https://www.myreels.tv'
               || origin === 'https://myreels.ai' || origin === 'https://www.myreels.ai';
             if (origin !== window.location.origin && !loopback && origin !== configuredOrigin && !officialOrigin) return;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveConfig, mediaBaseFor, siteSuffixOf, configOf, normalizeSite } from '../lib/config.js';
+import { resolveConfig, mediaBaseFor, siteSuffixOf, configOf, normalizeSite, siteLabelFor } from '../lib/config.js';
 
 test('站点后缀与媒体域名跟随 API 域名', () => {
   assert.equal(siteSuffixOf('https://api.myreels.tv'), 'tv');
@@ -88,4 +88,10 @@ test('patch 里留空的 baseUrl 不影响 site 生效', () => {
   assert.equal(cfg.mediaHost, 'https://image.myreels.ai');
   // 工具里普遍写成 (cfg.apiBaseUrl || DEFAULT_API)，这里确认 cfg.apiBaseUrl 永远非空
   assert.ok(cfg.apiBaseUrl.length > 0);
+});
+test('页面文案的站点名跟随配置', () => {
+  assert.equal(siteLabelFor(configOf({ site: 'tv' }).webBaseUrl), 'myreels.tv');
+  assert.equal(siteLabelFor(configOf({ site: 'ai' }).webBaseUrl), 'myreels.ai');
+  assert.equal(siteLabelFor(''), 'myreels.tv');
+  assert.equal(siteLabelFor('not a url'), 'myreels.tv');
 });

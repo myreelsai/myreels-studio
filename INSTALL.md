@@ -105,6 +105,13 @@ git pull
 
 ## 6. 环境
 
-插件默认已配置好服务地址，通常无需改动。
+插件默认已配置好服务地址（`site: tv`），通常无需改动。
+
+切换站点有两种方式，效果相同：
+
+1. 面板右上角的站点下拉框（`tv` / `ai`）：写回插件配置，插件重启一次，本地登录态会被清除，需要重新登录。
+2. 直接改 `cordis.patch.yml` 的 `site`：`tv` = 中国站（api.myreels.tv / myreels.tv / image.myreels.tv），`ai` = 国际站（api.myreels.ai / myreels.ai / image.myreels.ai）。web 与媒体域名由 API 域名自动推导，不用单独配。
+
+只有需要指向自定义/测试环境时才填 `baseUrl`——它会覆盖 api/auth/gen 三个地址，同时也会覆盖 `site` 的效果。
 
 如需切换环境，请修改插件配置里的地址，并先确认已有项目数据在新环境中的位置——不同环境的存储不互通，不会自动迁移。
