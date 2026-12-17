@@ -425,6 +425,14 @@ window.__ModuleLoader__.load({
               : null,
           ),
           h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+            data.autonomy && !loggedOut
+              ? h('button', {
+                  type: 'button',
+                  style: autonomyOpen ? { ...styles.button, ...styles.buttonActive } : styles.button,
+                  onClick: () => setAutonomyOpen((v) => !v),
+                  'aria-expanded': autonomyOpen,
+                }, `${t('autonomy')} ${autonomyOpen ? '▴' : '▾'}`)
+              : null,
             site
               ? h('select', {
                   value: site,
@@ -437,14 +445,6 @@ window.__ModuleLoader__.load({
                   h('option', { value: 'tv' }, t('siteTv')),
                   h('option', { value: 'ai' }, t('siteAi')),
                 )
-              : null,
-            data.autonomy && !loggedOut
-              ? h('button', {
-                  type: 'button',
-                  style: autonomyOpen ? { ...styles.button, ...styles.buttonActive } : styles.button,
-                  onClick: () => setAutonomyOpen((v) => !v),
-                  'aria-expanded': autonomyOpen,
-                }, `${t('autonomy')} ${autonomyOpen ? '▴' : '▾'}`)
               : null,
             loggedOut && !authPending
               ? h('button', { type: 'button', style: styles.button, onClick: loginAgain }, t('loginAgain'))
