@@ -51,15 +51,30 @@ window.__ModuleLoader__.load({
         const [authExternal, setAuthExternal] = useState(false);
         const [authFrameKey, setAuthFrameKey] = useState(0);
         const [site, setSite] = useState('');
+        // 切站点后插件会重启一次，期间接口短暂不可用：重试几次，避免下拉框凭空消失。
         useEffect(() => {
-          fetch('/plugins/myreels-studio/site', { credentials: 'same-origin' })
-            .then((res) => (res.ok ? res.json() : null))
-            .then((json) => {
-              if (!json || !json.ok || !json.site) return;
-              setSite(json.site);
-              setSiteEditable(json.canEdit !== false);
-            })
-            .catch(() => {});
+          let stopped = false;
+          let attempt = 0;
+          const loadSite = () => {
+            if (stopped) return;
+            attempt += 1;
+            fetch('/plugins/myreels-studio/site', { credentials: 'same-origin' })
+              .then((res) => (res.ok ? res.json() : null))
+              .then((json) => {
+                if (stopped) return;
+                if (json && json.ok && json.site) {
+                  setSite(json.site);
+                  setSiteEditable(json.canEdit !== false);
+                  return;
+                }
+                if (attempt < 12) setTimeout(loadSite, 1000);
+              })
+              .catch(() => {
+                if (!stopped && attempt < 12) setTimeout(loadSite, 1000);
+              });
+          };
+          loadSite();
+          return () => { stopped = true; };
         }, []);
         const [siteSaving, setSiteSaving] = useState(false);
         const [siteEditable, setSiteEditable] = useState(true);

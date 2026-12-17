@@ -81,3 +81,11 @@ test('默认环境仍是 .tv', () => {
   assert.equal(cfg.webBaseUrl, 'https://myreels.tv');
   assert.equal(cfg.mediaHost, 'https://image.myreels.tv');
 });
+test('patch 里留空的 baseUrl 不影响 site 生效', () => {
+  const cfg = configOf({ site: 'ai', baseUrl: '', apiBaseUrl: '', publicApiKey: '' });
+  assert.equal(cfg.apiBaseUrl, 'https://api.myreels.ai');
+  assert.equal(cfg.webBaseUrl, 'https://myreels.ai');
+  assert.equal(cfg.mediaHost, 'https://image.myreels.ai');
+  // 工具里普遍写成 (cfg.apiBaseUrl || DEFAULT_API)，这里确认 cfg.apiBaseUrl 永远非空
+  assert.ok(cfg.apiBaseUrl.length > 0);
+});
