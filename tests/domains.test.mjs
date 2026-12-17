@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveConfig, mediaBaseFor, siteSuffixOf, configOf } from '../lib/config.js';
+
+test('站点后缀与媒体域名跟随 API 域名', () => {
+  assert.equal(siteSuffixOf('https://api.myreels.tv'), 'tv');
+  assert.equal(siteSuffixOf('https://api.myreels.ai'), 'ai');
+  assert.equal(siteSuffixOf('http://127.0.0.1:5000'), '');
+
+  assert.equal(mediaBaseFor('https://api.myreels.tv'), 'https://image.myreels.tv');
+  assert.equal(mediaBaseFor('https://api.myreels.ai'), 'https://image.myreels.ai');
+  // 无法识别时按主站（.tv）处理
+  assert.equal(mediaBaseFor('http://127.0.0.1:5000'), 'https://image.myreels.tv');
+});
+
+test('resolveConfig 默认值与 API 域名保持一致', () => {
+  const tv = resolveConfig({ apiBaseUrl: 'https://api.myreels.tv' });
+  assert.equal(tv.webBaseUrl, 'https://myreels.tv');
+  assert.equal(tv.mediaHost, 'https://image.myreels.tv');
+
+  const ai = resolveConfig({ apiBaseUrl: 'https://api.myreels.ai' });
+  assert.equal(ai.webBaseUrl, 'https://myreels.ai');
+  assert.equal(ai.mediaHost, 'https://image.myreels.ai');
+  assert.equal(ai.apiBaseUrl, 'https://api.myreels.ai');
+
+  // 显式配置优先
+  const custom = resolveConfig({ apiBaseUrl: 'https://api.myreels.ai', webBaseUrl: 'https://staging.myreels.ai/', mediaHost: 'https://cdn.example.com' });
+  assert.equal(custom.webBaseUrl, 'https://staging.myreels.ai');
+  assert.equal(custom.mediaHost, 'https://cdn.example.com');
+});
+
+test('baseUrl 统一覆盖 api/auth/gen 但仍按站点推断 web 与媒体', () => {
+  const cfg = configOf({ baseUrl: 'https://api.myreels.ai' });
+  assert.equal(cfg.apiBaseUrl, 'https://api.myreels.ai');
+  assert.equal(cfg.authBaseUrl, 'https://api.myreels.ai');
+  assert.equal(cfg.genBaseUrl, 'https://api.myreels.ai');
+  assert.equal(cfg.webBaseUrl, 'https://myreels.ai');
+  assert.equal(cfg.mediaHost, 'https://image.myreels.ai');
+});
+
+test('默认环境仍是 .tv', () => {
+  const cfg = configOf({});
+  assert.equal(cfg.apiBaseUrl, 'https://api.myreels.tv');
+  assert.equal(cfg.webBaseUrl, 'https://myreels.tv');
+  assert.equal(cfg.mediaHost, 'https://image.myreels.tv');
+});
