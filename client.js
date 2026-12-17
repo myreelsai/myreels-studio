@@ -50,6 +50,9 @@ window.__ModuleLoader__.load({
         const [authTimedOut, setAuthTimedOut] = useState(false);
         const [authExternal, setAuthExternal] = useState(false);
         const [authFrameKey, setAuthFrameKey] = useState(0);
+        const [authCallbackUrl, setAuthCallbackUrl] = useState('');
+        const [authCallbackPending, setAuthCallbackPending] = useState(false);
+        const [authCallbackError, setAuthCallbackError] = useState('');
         const [quotaOpen, setQuotaOpen] = useState(false);
         const [navigating, setNavigating] = useState(false);
         const [expandedProjectId, setExpandedProjectId] = useState('');
@@ -212,6 +215,34 @@ window.__ModuleLoader__.load({
           setAuthOpen(true);
           openExternalLogin();
         };
+        // DSH 0.3 会拦截跨站回调（浏览器从 myreels.tv 跳回 127.0.0.1 显示 forbidden），
+        // 这里允许把地址栏里的回调链接粘回来，由同源 POST 完成兑换。
+        const submitAuthCallback = async () => {
+          const value = String(authCallbackUrl || '').trim();
+          if (!value) {
+            setAuthCallbackError(t('authCallbackEmpty'));
+            return;
+          }
+          setAuthCallbackPending(true);
+          setAuthCallbackError('');
+          try {
+            const res = await fetch('/plugins/myreels-studio/auth/consume', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: new URLSearchParams({ url: value }).toString(),
+            });
+            const json = await res.json().catch(() => null);
+            if (!res.ok || !json?.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+            setAuthCallbackUrl('');
+            setAuthOpen(false);
+            markAuthenticated();
+            load();
+          } catch (err) {
+            setAuthCallbackError(String(err?.message || err));
+          } finally {
+            setAuthCallbackPending(false);
+          }
+        };
         const toggleAutonomy = (id, enabled) => {
           const item = (data.autonomy?.items || []).find((x) => x.id === id);
           if (!item || item.locked) return;
@@ -369,6 +400,27 @@ window.__ModuleLoader__.load({
           body = h('div', { style: styles.settings },
             h('div', { style: styles.detailTitle }, t('loggedOutTitle')),
             h('div', { style: styles.muted }, t('loggedOutHint')),
+            h('div', { style: styles.authCallbackHint }, t('authCallbackHint')),
+            h('div', { style: styles.authCallbackRow },
+              h('input', {
+                type: 'text',
+                value: authCallbackUrl,
+                placeholder: t('authCallbackPlaceholder'),
+                spellCheck: false,
+                onChange: (event) => setAuthCallbackUrl(event.target.value),
+                onKeyDown: (event) => { if (event.key === 'Enter') submitAuthCallback(); },
+                style: styles.authCallbackInput,
+              }),
+              h('button', {
+                type: 'button',
+                style: styles.button,
+                disabled: authCallbackPending,
+                onClick: submitAuthCallback,
+              }, authCallbackPending ? t('authCallbackPending') : t('authCallbackSubmit')),
+            ),
+            authCallbackError
+              ? h('div', { style: styles.authCallbackError }, authCallbackError)
+              : null,
           );
         } else if (data.loading && !data.runs.length) {
           body = h('div', { style: styles.muted }, t('loading'));
@@ -729,6 +781,11 @@ window.__ModuleLoader__.load({
           loggingOut: 'Signing out...',
           logoutConfirm: 'Log out of MyReels Studio on this device? Project files are not deleted.',
           loggedOutTitle: 'Logged out',
+          authCallbackHint: 'After authorizing in the browser, if the page shows “forbidden”: click the address bar and press Enter once — sign-in then completes. If that still fails, paste the whole address bar link (it contains code= and state=) here.',
+          authCallbackPlaceholder: 'Paste the callback link here',
+          authCallbackSubmit: 'Finish sign-in',
+          authCallbackPending: 'Signing in...',
+          authCallbackEmpty: 'Paste the callback link first.',
           loginTitle: 'Sign in with MyReels',
           userFallback: 'User',
           quotaDetails: 'Monthly / weekly quota',
@@ -795,6 +852,11 @@ window.__ModuleLoader__.load({
           loggingOut: '正在退出…',
           logoutConfirm: '退出 MyReels Studio 插件登录？不会删除项目文件。',
           loggedOutTitle: '已退出登录',
+          authCallbackHint: '在浏览器完成授权后，如果页面显示「forbidden」：点一下地址栏、直接按回车（让浏览器把这次访问当成地址栏输入），登录就会完成。若仍然不行，把地址栏里的整条链接（含 code= 与 state=）粘贴到这里。',
+          authCallbackPlaceholder: '粘贴回调链接',
+          authCallbackSubmit: '完成登录',
+          authCallbackPending: '正在登录…',
+          authCallbackEmpty: '请先粘贴回调链接。',
           loginTitle: '登录 MyReels',
           userFallback: '用户',
           quotaDetails: '本月 / 本周额度',
@@ -917,6 +979,10 @@ window.__ModuleLoader__.load({
           currentBadge: { flex: '0 0 auto', fontSize: '10px', lineHeight: '16px', color: '#1d4ed8', background: '#dbeafe', border: '1px solid #bfdbfe', borderRadius: '999px', padding: '0 6px', fontWeight: 500 },
           badge: { display: 'inline-block', padding: '2px 8px', borderRadius: '999px', border: '1px solid', fontSize: '12px', lineHeight: '18px' },
           muted: { padding: '24px 0', color: 'var(--dsw-alias-label-secondary)', fontSize: '13px' },
+          authCallbackHint: { marginTop: '14px', fontSize: '12px', lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' },
+          authCallbackRow: { display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' },
+          authCallbackInput: { flex: '1 1 260px', minWidth: '200px', padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-base)', color: 'var(--dsw-alias-label-primary)', fontSize: '12px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
+          authCallbackError: { marginTop: '8px', fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' },
           empty: { padding: '40px 16px', textAlign: 'center', color: 'var(--dsw-alias-label-secondary)', border: '1px dashed var(--dsw-alias-border-l2)', borderRadius: '12px', fontSize: '13px' },
           error: { padding: '16px', color: 'var(--dsw-alias-state-error-primary)', border: '1px solid var(--dsw-alias-state-error-primary)', borderRadius: '12px', fontSize: '13px' },
           detail: { marginTop: '16px', padding: '16px', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '12px' },
