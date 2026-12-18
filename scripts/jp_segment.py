@@ -1,14 +1,20 @@
 #!/usr/bin/env python
-"""日文断行：用 MeCab(fugashi) 在词边界切分，而不是按字数硬切。
+"""日文切分：按「句读子句」切，优先一条一行（<= soft 字），必要时允许两行（<= hard 字）。
 
-stdin:  {"items": [{"id": "1", "text": "...", "limit": 13}], "maxLines": 2}
-stdout: {"results": {"1": ["第一行", "第二行"]}}
+stdin:  {"items": [{"id": "1", "text": "...", "soft": 13, "hard": 26}]}
+stdout: {"results": {"1": ["第一组", "第二组"]}}
 
-只做换行/切段，不改一个字。
+规则：
+1. 先按标点（、。！？…—）切成语义子句，标点跟在前一句末尾；
+2. 子句 <= soft → 单独成组（一行显示）；
+3. soft < 子句 <= hard → 保留（两行显示）；
+4. 子句 > hard → 用 MeCab 词边界切成若干组（每组 <= hard）。
+不修改任何文字。
 """
 import json
 import sys
 
+PUNCT = set('、。！？，,.!?;:…—」』）')
 _TAGGER = None
 
 
@@ -22,52 +28,93 @@ def tagger():
 
 
 def tokens_of(text: str):
-    return [w.surface for w in tagger()(text)]
+    out = []
+    try:
+        words = [w.surface for w in tagger()(text)]
+    except Exception:  # noqa: BLE001 - 分词失败退回按字切
+        words = list(text)
+    for surface in words:
+        if out and surface and surface[0] in PUNCT:
+            out[-1] += surface
+        else:
+            out.append(surface)
+    return out
 
 
-def split_tokens(tokens, limit):
-    """按词边界均匀装箱：先算需要几行，再按均分宽度断行，避免只剩一两个字的尾巴。"""
-    total = sum(len(t) for t in tokens)
-    if total <= limit:
-        return [''.join(tokens)]
-    lines_needed = (total + limit - 1) // limit
-    target = total / lines_needed
-    lines = []
+def clauses_of(tokens):
+    clauses = []
     current = ''
-    for index, token in enumerate(tokens):
-        remaining_lines = lines_needed - len(lines)
-        # 超长单词（少见）：硬切
-        if len(token) > limit:
+    for token in tokens:
+        current += token
+        if current and current[-1] in PUNCT:
+            clauses.append(current)
+            current = ''
+    if current:
+        clauses.append(current)
+    return clauses
+
+
+def pack_words(text, hard):
+    """把超长子句按词边界均匀装箱，每组 <= hard。"""
+    tokens = tokens_of(text)
+    total = sum(len(t) for t in tokens)
+    if total <= hard:
+        return [text]
+    groups = (total + hard - 1) // hard
+    target = total / groups
+    out = []
+    current = ''
+    for token in tokens:
+        if len(token) > hard:
             if current:
-                lines.append(current)
+                out.append(current)
                 current = ''
-            while len(token) > limit:
-                lines.append(token[:limit])
-                token = token[limit:]
+            while len(token) > hard:
+                out.append(token[:hard])
+                token = token[hard:]
             current = token
             continue
-        if current and len(current) + len(token) > limit:
-            lines.append(current)
+        if current and len(current) + len(token) > hard:
+            out.append(current)
             current = token
             continue
-        if current and len(current) >= target - 0.5 and remaining_lines > 1:
-            lines.append(current)
+        if current and len(current) >= target - 0.5 and groups - len(out) > 1:
+            out.append(current)
             current = token
             continue
         current += token
     if current:
-        lines.append(current)
+        out.append(current)
+    return out
 
-    # 助词不起头：能塞进上一行（允许 +1）就塞
-    PARTICLES = set('はがをにでとへものやかねよ')
+
+def split_text(text, soft, hard):
+    groups = []
+    for clause in clauses_of(tokens_of(text)):
+        length = len(clause)
+        if length <= soft:
+            groups.append(clause)
+        elif length <= hard:
+            groups.append(clause)
+        else:
+            groups.extend(pack_words(clause, hard))
+    # 太短的尾巴并回上一组（避免只闪一两个字）
     merged = []
-    for line in lines:
-        if merged and line and line[0] in PARTICLES and len(merged[-1]) + 1 <= limit + 1:
-            merged[-1] += line[0]
-            line = line[1:]
-        if line:
-            merged.append(line)
-    return merged
+    for group in groups:
+        if len(group) <= 2 and merged:
+            merged[-1] += group
+        else:
+            merged.append(group)
+    # 助词不起头
+    particles = set('はがをにでとへものやかねよ')
+    final = []
+    for group in merged:
+        if final and group and group[0] in particles and len(final[-1]) < soft:
+            final[-1] += group[0]
+            group = group[1:]
+        if group:
+            final.append(group)
+    return final
 
 
 def main() -> int:
@@ -76,15 +123,10 @@ def main() -> int:
     results = {}
     for item in items:
         text = str(item.get('text') or '').strip()
-        limit = int(item.get('limit') or 13)
-        if not text:
-            results[str(item.get('id'))] = []
-            continue
-        try:
-            results[str(item.get('id'))] = split_tokens(tokens_of(text), limit)
-        except Exception:  # noqa: BLE001 - 分词失败就退回按长度硬切
-            chunks = [text[i:i + limit] for i in range(0, len(text), limit)]
-            results[str(item.get('id'))] = chunks
+        soft = int(item.get('soft') or 13)
+        hard = int(item.get('hard') or soft * 2)
+        key = str(item.get('id'))
+        results[key] = [] if not text else split_text(text, soft, hard)
     json.dump({'results': results}, sys.stdout, ensure_ascii=False)
     return 0
 
