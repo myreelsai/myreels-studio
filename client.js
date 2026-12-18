@@ -378,6 +378,22 @@ window.__ModuleLoader__.load({
 
         useEffect(() => { load(); }, []);
 
+        // 更新状态单独拉取：不依赖 /runs 的 payload，面板一打开就能显示横幅
+        useEffect(() => {
+          const pullUpdate = () => {
+            fetch('/plugins/myreels-studio/update', { headers: { Accept: 'application/json' } })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((json) => {
+                if (!json) return;
+                setData((prev) => ({ ...prev, update: json, pluginVersion: json.version || prev.pluginVersion || '' }));
+              })
+              .catch(() => {});
+          };
+          pullUpdate();
+          const timer = setInterval(pullUpdate, 60000);
+          return () => clearInterval(timer);
+        }, []);
+
         const formatNumber = (value) => Number.isFinite(Number(value)) ? Number(value).toLocaleString('zh-CN') : '--';
         const loggedOut = !data.auth || data.auth.loggedOut === true;
         const authPending = Boolean(data.loading) && !data.auth;
@@ -389,7 +405,7 @@ window.__ModuleLoader__.load({
         const header = h('div', { style: styles.header },
           h('div', null,
             h('h1', { style: styles.title }, t('panelTitle')),
-            h('div', { style: styles.subtitle }, t('panelSubtitle')),
+            h('div', { style: styles.subtitle }, t('panelSubtitle') + (data.pluginVersion ? ' · v' + data.pluginVersion : '')),
           ),
           h('div', { style: styles.userInfo },
             displayName
