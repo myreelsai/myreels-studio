@@ -1,6 +1,6 @@
 {
   "name": "@local/myreels-studio",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "MyReels Studio: short-drama production plugin",
   "type": "module",
   "main": "lib/index.js",
