@@ -804,13 +804,20 @@ window.__ModuleLoader__.load({
             : autonomyPanel
           : null;
 
+        const upd = data.update;
+        const updateBanner = upd && upd.available
+          ? h('div', { style: { margin: '0 0 10px', padding: '8px 12px', border: '1px solid #fed7aa', borderRadius: 8, background: '#fff7ed', color: '#9a3412', fontSize: 13, lineHeight: 1.5 } },
+              'MyReels Studio 插件有新版本：当前 ' + (upd.localVersion || '') + (upd.localSha ? ' (' + upd.localSha + ')' : '')
+                + ' → ' + (upd.branch || 'main') + ' ' + (upd.latestSha || '') + (upd.latestVersion ? ' v' + upd.latestVersion : '')
+                + (upd.behindBy ? '，落后 ' + upd.behindBy + ' 个提交' : '') + '。请更新插件后重启 DSH：' + (upd.repo || ''))
+          : null;
         return h('div', { style: styles.page },
           navigating ? h('div', { style: styles.loadingOverlay },
             h('style', null, '@keyframes myreels-spin{to{transform:rotate(360deg)}}'),
             h('div', { style: styles.loadingSpinner }),
             h('div', null, t('loadingProject')),
           ) : null,
-          authPanel, header, autonomyLayer, embeddedPanel || body, embeddedPanel ? null : detailCard);
+          authPanel, header, updateBanner, autonomyLayer, embeddedPanel || body, embeddedPanel ? null : detailCard);
       };
     }
 
