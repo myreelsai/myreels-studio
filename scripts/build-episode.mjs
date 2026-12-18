@@ -55,7 +55,7 @@ const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 
 // 2) 成片（归一化 + 拼接 + 烧字幕）
 const finalMode = hasFlag('final');
-const outPath = join(episodeDir, finalMode ? `${epName}.mp4` : `${epName}.preview.mp4`);
+const outPath = finalMode ? (layout.finalPath || join(episodeDir, `${epName}.mp4`)) : join(episodeDir, `${epName}.preview.mp4`);
 if (finalMode && existsSync(outPath) && !hasFlag('skip-render')) {
   const historyDir = join(episodeDir, 'history');
   mkdirSync(historyDir, { recursive: true });
