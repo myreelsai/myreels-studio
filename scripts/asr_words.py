@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 """离线 ASR：把一个 16k 单声道 WAV 转成带时间戳的词序列（JSON）。
 
+用法：python asr_words.py <wav> [model] [lang]   # lang 省略=自动识别
+
 只用来做「对时」：字幕文字仍以剧本为准，这里只提供时间信息。
 用 stdlib wave + numpy 读音频，绕开 PyAV 的版本兼容问题。
 用法：python asr_words.py <wav> [model]   →  stdout 输出 JSON
@@ -37,6 +39,7 @@ def main() -> int:
         return 2
     wav = sys.argv[1]
     model_size = sys.argv[2] if len(sys.argv) > 2 else "small"
+    lang = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] not in ("", "auto") else None
 
     from faster_whisper import WhisperModel
 
@@ -44,7 +47,7 @@ def main() -> int:
     model = WhisperModel(model_size, device="cpu", compute_type="int8")
     segments, info = model.transcribe(
         audio,
-        language="zh",
+        language=lang,
         word_timestamps=True,
         vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 300},
