@@ -8,7 +8,7 @@ const shots = [
 ];
 
 test('screenFit：容量由字号行宽推出', () => {
-  assert.deepEqual(screenFit({ wrap: 13, maxLines: 2 }), { fontSize: 11, wrap: 13, maxLines: 2, maxChars: 26 });
+  assert.deepEqual(screenFit({ wrap: 13, maxLines: 3 }), { fontSize: 10, wrap: 13, maxLines: 3, maxChars: 39 });
 });
 
 test('analyzeSubtitleFit：长句标记超限，短句不标记', () => {

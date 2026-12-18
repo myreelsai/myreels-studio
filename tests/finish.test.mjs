@@ -2,15 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wrapSrt, parseSrt, buildTimecodeIndex, formatClock } from '../lib/episode/finish.js';
 
-test('wrapSrt：最多两行、优先在标点断行、保留序号与时间轴', () => {
+test('wrapSrt：默认最多三行、优先在标点断行、超行自动缩字号', () => {
   const srt = '1\n00:00:00,000 --> 00:00:03,000\n一二三四五六七八九十甲乙丙丁\n';
-  const out = wrapSrt(srt, 6, 2);
+  const out = wrapSrt(srt, 6, 3);
   assert.match(out, /^1\n00:00:00,000 --> 00:00:03,000\n/m);
-  assert.equal(out.split('\n').slice(2).join(''), '一二三四五六七八九十甲乙丙丁');
-  assert.equal(out.split('\n').length - 2, 2);
+  assert.equal(out.split('\n').slice(2).join('').replace(/\{\\fs\d+\}/g, ''), '一二三四五六七八九十甲乙丙丁');
+  assert.ok(out.split('\n').length - 2 <= 3);
 
-  const punct = wrapSrt('1\n00:00:00,000 --> 00:00:03,000\n你不要卖了奴家，奴家不做花娘。\n', 13, 2);
+  const punct = wrapSrt('1\n00:00:00,000 --> 00:00:03,000\n你不要卖了奴家，奴家不做花娘。\n', 13, 3);
   assert.deepEqual(punct.split('\n').slice(2), ['你不要卖了奴家，', '奴家不做花娘。']);
+
+  // 超过 3 行 → 自动缩小字号（{\fsNN} 覆盖标签）
+  const long = '1\n00:00:00,000 --> 00:00:05,000\n牧哥儿啊，你个挨千刀的货，放着城外的姑娘不绑，非得去调戏张家小姐，这回可好了，让人给乱棍打死\n';
+  const shrunk = wrapSrt(long, 13, 3, 'zh', 10);
+  assert.match(shrunk, /\{\\fs([6-9])\}/);
+  assert.ok(shrunk.split('\n').length - 2 <= 3);
 });
 
 test('parseSrt：时间与文本都能还原', () => {
