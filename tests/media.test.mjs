@@ -12,5 +12,9 @@ test('buildSubtitleFilter: Windows 路径转义 + 字号/边距', () => {
   const filter = buildSubtitleFilter('C:\\runs\\ep4.srt', { fontSize: 22, marginV: 100 });
   assert.match(filter, /^subtitles='/);
   assert.ok(filter.includes("C\\:/runs/ep4.srt"));
-  assert.match(filter, /force_style='FontSize=22,MarginV=100'/);
+  assert.ok(filter.includes('FontSize=22'));
+  assert.ok(filter.includes('MarginV=100'));
+  // 长句必须自动换行，否则会被画面左右裁掉
+  assert.ok(filter.includes('WrapStyle=0'));
+  assert.ok(filter.includes('MarginL=') && filter.includes('MarginR='));
 });
