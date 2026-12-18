@@ -97,15 +97,15 @@ test('分析设置与描述文案带上三选一模式', () => {
   assert.equal(normal.isDirectorScript, false);
 });
 
-test('剧本鉴定推荐模式：规范导演本直通、草稿编译、其余普通本', () => {
-  assert.equal(recommendedScriptAnalysisMode('director'), 1);
+test('剧本鉴定推荐模式：导演本默认编译，其余普通本', () => {
+  assert.equal(recommendedScriptAnalysisMode('director'), 2);
   assert.equal(recommendedScriptAnalysisMode('director-draft'), 2);
   assert.equal(recommendedScriptAnalysisMode('normal'), 0);
   assert.equal(recommendedScriptAnalysisMode('unknown'), 0);
 
   const director = classifyScript('## 分镜1｜00:00—00:30（30 秒）\n**场景**：室内\n**出场角色**：A\n**画面**：x\n**动作与表演**：y\n**对白/旁白**：z\n**结尾状态**：w');
-  assert.equal(director.recommendedScriptMode, 1);
-  assert.equal(director.recommendedScriptModeLabel, '导演本（直通）');
+  assert.equal(director.recommendedScriptMode, 2);
+  assert.equal(director.recommendedScriptModeLabel, '导演本（编译）');
 
   const draft = classifyScript('分镜1｜开场\n场景：室内\n动作：走路');
   assert.equal(draft.recommendedScriptMode, 2);
