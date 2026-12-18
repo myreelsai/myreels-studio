@@ -129,3 +129,36 @@ test('嵌套引号不重复计入字幕', () => {
   assert.equal(cues.length, 1);
   assert.equal(cues[0].text, '他说的「借金の期限」是什么意思？');
 });
+test('剔除台词里的编剧注释（括注/方括注）', () => {
+  const prompt = [
+    '镜头 1（0-6s｜近景）',
+    '甲：{这都几日了，牧哥儿怎么还没有卖妻？（冲突升级：直接提出卖妻要求）}',
+    '镜头 2（6-10s｜中景）',
+    '乙：{不对？（拿起勺子查看）}',
+    '镜头 3（10-14s｜近景）',
+    '丙：{仿佛升仙了一样。【反转，爽点出现】}',
+    '镜头 4（14-16s｜近景）',
+    '丁：{你是真傻还是假傻？你看看！（指着天）你好好看看！}',
+  ].join('\n');
+  const { cues } = parseShotCuesDetailed(prompt);
+  assert.deepEqual(
+    cues.map((c) => c.text),
+    ['这都几日了，牧哥儿怎么还没有卖妻？', '不对？', '仿佛升仙了一样', '你是真傻还是假傻？你看看！你好好看看！'],
+  );
+  assert.equal(cues[0].annotations.length, 1);
+  assert.match(cues[0].annotations[0], /冲突升级/);
+});
+
+test('花括号优先：内部的直角引号不再重复计入', () => {
+  const prompt = ['镜头 1（0-8s｜近景）', '甲：{我在被褥底下放点银子，你拿了银子去买「被褥」。}'].join('\n');
+  const cues = parseShotCues(prompt);
+  assert.equal(cues.length, 1);
+  assert.equal(cues[0].text, '我在被褥底下放点银子，你拿了银子去买「被褥」');
+});
+
+test('auditCues 会报告被剔除的注释', () => {
+  const cues = [{ start: 0, end: 3, text: '你走吧', annotations: ['（冷笑）'] }];
+  const report = auditCues(cues, { shotDurationSec: 3, scriptText: '你走吧' });
+  assert.ok(report.issues.some((i) => i.code === 'annotation'));
+  assert.equal(report.matched, 1);
+});
