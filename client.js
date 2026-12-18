@@ -835,7 +835,24 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
-        ctx.locale.register('myreels-studio', 'en', {
+        // The client entry is applied more than once per page: HMR `rebuilt`,
+        // a page-level graph sync, or a fiber restart from a config update all
+        // tear the entry down and run `apply` again. The page-level locale
+        // runtime survives that teardown, so dictionaries must be owned as
+        // effects; registering them bare leaves the old ones behind and the
+        // next apply throws `already has locale "<id>"`, failing the entry.
+        const registerDictionary = (locale, dict) => {
+          ctx.effect(() => {
+            try {
+              return ctx.locale.register('myreels-studio', locale, dict);
+            } catch {
+              // A leftover registration from another fiber of this plugin:
+              // the dictionary is identical, so reuse it and own nothing.
+              return () => {};
+            }
+          }, `myreels-studio: ${locale} dictionary`);
+        };
+        registerDictionary('en', {
           nav: 'MyReels Studio',
           panelTitle: 'MyReels Studio',
           autonomy: 'Autonomy',
@@ -910,7 +927,7 @@ window.__ModuleLoader__.load({
           previewVideo: 'Preview cut',
           hideVideo: 'Hide preview',
         });
-        ctx.locale.register('myreels-studio', 'zh', {
+        registerDictionary('zh', {
           nav: 'MyReels Studio',
           panelTitle: 'MyReels Studio 任务',
           autonomy: '自主优化',
