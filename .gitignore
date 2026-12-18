@@ -8,3 +8,7 @@ output/
 coverage/
 .DS_Store
 Thumbs.db
+# local credentials / runtime data — never commit
+auth.json
+.dsh/
+myreels-runs/
