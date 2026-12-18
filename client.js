@@ -124,6 +124,7 @@ window.__ModuleLoader__.load({
                     : (nextPoints ?? prev.pointsBalance),
                   webBaseUrl: String(json?.webBaseUrl || ''),
                   autonomy: json?.autonomy || null,
+                  update: json?.update || null,
                 };
               });
               if (shouldRetryPoints && pointsRetryRef.current < 2) {
@@ -131,7 +132,7 @@ window.__ModuleLoader__.load({
                 setTimeout(load, 1200);
               }
             })
-            .catch((err) => setData((prev) => ({ ...prev, loading: false, error: String(err?.message || err), runs: [], projects: [], auth: null, profile: null, autonomy: null })));
+            .catch((err) => setData((prev) => ({ ...prev, loading: false, error: String(err?.message || err), runs: [], projects: [], auth: null, profile: null, autonomy: null, update: null })));
         };
         // 预览是单页双 tab（资产 / 分镜），刷新只重建当前 tab，并保持选中状态。
         const currentPreviewTab = () => {
