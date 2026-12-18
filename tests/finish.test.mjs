@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wrapSrt, parseSrt, buildTimecodeIndex, formatClock } from '../lib/episode/finish.js';
 
-test('wrapSrt：按字数换行，保留序号与时间轴', () => {
+test('wrapSrt：最多两行、优先在标点断行、保留序号与时间轴', () => {
   const srt = '1\n00:00:00,000 --> 00:00:03,000\n一二三四五六七八九十甲乙丙丁\n';
-  const out = wrapSrt(srt, 6);
+  const out = wrapSrt(srt, 6, 2);
   assert.match(out, /^1\n00:00:00,000 --> 00:00:03,000\n/m);
   assert.equal(out.split('\n').slice(2).join(''), '一二三四五六七八九十甲乙丙丁');
-  assert.ok(out.split('\n').length >= 5);
+  assert.equal(out.split('\n').length - 2, 2);
+
+  const punct = wrapSrt('1\n00:00:00,000 --> 00:00:03,000\n你不要卖了奴家，奴家不做花娘。\n', 13, 2);
+  assert.deepEqual(punct.split('\n').slice(2), ['你不要卖了奴家，', '奴家不做花娘。']);
 });
 
 test('parseSrt：时间与文本都能还原', () => {
