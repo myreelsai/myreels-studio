@@ -125,6 +125,8 @@ window.__ModuleLoader__.load({
                   webBaseUrl: String(json?.webBaseUrl || ''),
                   autonomy: json?.autonomy || null,
                   update: json?.update || null,
+                  pluginVersion: prev.pluginVersion
+                    || String(json?.update?.localVersion || ''),
                 };
               });
               if (shouldRetryPoints && pointsRetryRef.current < 2) {
@@ -405,7 +407,7 @@ window.__ModuleLoader__.load({
         const header = h('div', { style: styles.header },
           h('div', null,
             h('h1', { style: styles.title }, t('panelTitle')),
-            h('div', { style: styles.subtitle }, t('panelSubtitle') + (data.pluginVersion ? ' · v' + data.pluginVersion : '')),
+            h('div', { style: styles.subtitle }, t('panelSubtitle') + ((data.pluginVersion || data.update?.localVersion) ? ' · v' + (data.pluginVersion || data.update?.localVersion) : '')),
           ),
           h('div', { style: styles.userInfo },
             displayName
