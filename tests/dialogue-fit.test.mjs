@@ -8,12 +8,12 @@ import {
 } from '../lib/story/dialogue-fit.js';
 
 test('提取台词：花括号/引号/「」并去重', () => {
-  const prompt = '平景：{你好，我是平景} 旁白“今天天气不错” 字幕「欢迎光临」 重复 {你好，我是平景}';
-  assert.deepEqual(extractDialogueLines(prompt), ['你好，我是平景', '今天天气不错', '欢迎光临']);
+  const prompt = '林岚：{你好，我是林岚} 旁白“今天天气不错” 字幕「欢迎光临」 重复 {你好，我是林岚}';
+  assert.deepEqual(extractDialogueLines(prompt), ['你好，我是林岚', '今天天气不错', '欢迎光临']);
 });
 
 test('语言判断：日文假名/中文/英文', () => {
-  assert.equal(detectLanguage('入札会のあと、外では'), 'ja');
+  assert.equal(detectLanguage('これはテスト用の台詞で'), 'ja');
   assert.equal(detectLanguage('我们走吧'), 'zh');
   assert.equal(detectLanguage('hello world'), 'en');
 });

@@ -3,24 +3,24 @@ import assert from 'node:assert/strict';
 import { findImageTool } from '../lib/story/image-model.js';
 
 const tools = [
-  { id: 'd2a95e26-b47b-440b-aa78-07d1c35836ad', slug: 'pr-d2a95e26', modelName: '{{model}}', name: 'GPT Image 2 LCC' },
-  { id: 'f3dbf7f6-6326-4431-8c98-845c533d1488', slug: 'pr-f3dbf7f6', modelName: 'kling-v3-omni', name: 'Kling O3' },
+  { id: '11111111-2222-4333-8444-555555555555', slug: 'pr-11111111', modelName: '{{model}}', name: 'Model A' },
+  { id: '66666666-7777-4888-9999-aaaaaaaaaaaa', slug: 'pr-66666666', modelName: 'model-b', name: 'Model B' },
 ];
 
 test('WebUI defaultImageModel 优先于插件旧 imageModelSlug', () => {
   const tool = findImageTool(tools, {
-    defaultImageModel: 'd2a95e26-b47b-440b-aa78-07d1c35836ad',
-    imageModelSlug: 'pr-f3dbf7f6',
+    defaultImageModel: '11111111-2222-4333-8444-555555555555',
+    imageModelSlug: 'pr-66666666',
   });
-  assert.equal(tool?.slug, 'pr-d2a95e26');
+  assert.equal(tool?.slug, 'pr-11111111');
 });
 
 test('支持按工具 ID、slug、modelName 解析图片模型', () => {
-  assert.equal(findImageTool(tools, { defaultImageModel: 'd2a95e26-b47b-440b-aa78-07d1c35836ad' })?.slug, 'pr-d2a95e26');
-  assert.equal(findImageTool(tools, { defaultImageModel: 'pr-f3dbf7f6' })?.slug, 'pr-f3dbf7f6');
-  assert.equal(findImageTool(tools, { defaultImageModel: 'kling-v3-omni' })?.slug, 'pr-f3dbf7f6');
+  assert.equal(findImageTool(tools, { defaultImageModel: '11111111-2222-4333-8444-555555555555' })?.slug, 'pr-11111111');
+  assert.equal(findImageTool(tools, { defaultImageModel: 'pr-66666666' })?.slug, 'pr-66666666');
+  assert.equal(findImageTool(tools, { defaultImageModel: 'model-b' })?.slug, 'pr-66666666');
 });
 
 test('显式 imageModelSlug 优先', () => {
-  assert.equal(findImageTool(tools, { defaultImageModel: 'd2a95e26-b47b-440b-aa78-07d1c35836ad' }, 'pr-f3dbf7f6')?.slug, 'pr-f3dbf7f6');
+  assert.equal(findImageTool(tools, { defaultImageModel: '11111111-2222-4333-8444-555555555555' }, 'pr-66666666')?.slug, 'pr-66666666');
 });

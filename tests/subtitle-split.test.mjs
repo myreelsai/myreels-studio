@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { splitTextChunks, splitLongCues } from '../lib/episode/finish.js';
 
 test('splitTextChunks：按标点切成长度受限的块', () => {
-  const text = '这是前天，有个落难的千金给我的五两银子，让我帮她寻个带苦籍的夫君。我便将她送去了牧哥儿那';
+  const text = '这是测试字幕用的第一句话，用来验证分段与折行逻辑，第二句话稍微长一点，确保能够超过单行限制。';
   const chunks = splitTextChunks(text, 26);
   assert.ok(chunks.length >= 2);
   for (const c of chunks) assert.ok(Array.from(c).length <= 30, c);
@@ -11,7 +11,7 @@ test('splitTextChunks：按标点切成长度受限的块', () => {
 });
 
 test('splitTextChunks：短句不切', () => {
-  assert.deepEqual(splitTextChunks('牧哥儿！牧哥儿！杀婆！', 26), ['牧哥儿！牧哥儿！杀婆！']);
+  assert.deepEqual(splitTextChunks('来了！来了！快走！', 26), ['来了！来了！快走！']);
 });
 
 test('splitTextChunks：无标点超长句硬切', () => {
@@ -22,7 +22,7 @@ test('splitTextChunks：无标点超长句硬切', () => {
 });
 
 test('splitLongCues：时间按字数比例分配且首尾对齐', () => {
-  const cues = [{ start: 10, end: 20, text: '这是前天，有个落难的千金给我的五两银子，让我帮她寻个带苦籍的夫君。我便将她送去了牧哥儿那' }];
+  const cues = [{ start: 10, end: 20, text: '这是测试字幕用的第一句话，用来验证分段与折行逻辑，第二句话稍微长一点，确保能够超过单行限制。' }];
   const out = splitLongCues(cues, { maxChars: 26 });
   assert.ok(out.length >= 2);
   assert.equal(out[0].start, 10);

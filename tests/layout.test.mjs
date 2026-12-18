@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { slugify, episodeLayout, layoutOfState } from '../lib/storage/layout.js';
 
 test('slugify: 去掉非法字符并限长', () => {
-  assert.equal(slugify('自动流程验证-他们扔了我的工牌'), '自动流程验证-他们扔了我的工牌');
+  assert.equal(slugify('示例项目-测试剧名'), '示例项目-测试剧名');
   assert.equal(slugify('a/b:c*d?'), 'a-b-c-d');
   assert.equal(slugify('', 'fallback'), 'fallback');
 });
 
 test('episodeLayout: 固定浅层结构', () => {
-  const layout = episodeLayout({ projectTitle: '自动流程验证', projectId: 'p1', episodeNo: 4, baseDir: 'E:/runs' });
-  assert.ok(layout.projectDir.endsWith('自动流程验证'));
+  const layout = episodeLayout({ projectTitle: '示例项目', projectId: 'p1', episodeNo: 4, baseDir: 'E:/runs' });
+  assert.ok(layout.projectDir.endsWith('示例项目'));
   assert.ok(layout.episodeDir.endsWith('素材\\ep04') || layout.episodeDir.endsWith('素材/ep04'));
   assert.ok(layout.finalDir.endsWith('成片'));
   assert.ok(layout.finalPath.endsWith('ep04.mp4'));

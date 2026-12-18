@@ -164,18 +164,18 @@ myreels_project_open list=true
 
 在会话里说，例如：
 
-> 把《一品布衣》第 4 集接入 MyReels Studio
+> 把《示例短剧》第 4 集接入 MyReels Studio
 
 agent 会调用：
 
 ```text
-myreels_project_open projectTitle="一品布衣" episodeNo=4
+myreels_project_open projectTitle="示例短剧" episodeNo=4
 ```
 
 也可以直接用 `projectId`：
 
 ```text
-myreels_project_open projectId=908fb547-cbc2-4302-9016-c23bc617a34c episodeNo=4
+myreels_project_open projectId=00000000-0000-4000-8000-000000000004 episodeNo=4
 ```
 
 接入后会返回一个 `runId`，并且：
@@ -189,20 +189,20 @@ myreels_project_open projectId=908fb547-cbc2-4302-9016-c23bc617a34c episodeNo=4
 
 如果要接入整部剧，需要明确告诉 agent：
 
-> 把《一品布衣》第 1 集到第 4 集全部接入 MyReels Studio
+> 把《示例短剧》第 1 集到第 4 集全部接入 MyReels Studio
 
 `project_open` 没有“整部剧一键接入”参数，agent 需要按集逐个调用：
 
 ```text
-myreels_project_open projectTitle="一品布衣" episodeNo=1
-myreels_project_open projectTitle="一品布衣" episodeNo=2
-myreels_project_open projectTitle="一品布衣" episodeNo=3
-myreels_project_open projectTitle="一品布衣" episodeNo=4
+myreels_project_open projectTitle="示例短剧" episodeNo=1
+myreels_project_open projectTitle="示例短剧" episodeNo=2
+myreels_project_open projectTitle="示例短剧" episodeNo=3
+myreels_project_open projectTitle="示例短剧" episodeNo=4
 ```
 
 集号以上一步 `project_open list=true` 返回的 `EPx` 列表为准，不要假设一定从 1 开始或连续。
 
-只对 agent 说“接入《一品布衣》”时，只会接入一集，不会自动接入全剧。
+只对 agent 说“接入《示例短剧》”时，只会接入一集，不会自动接入全剧。
 
 **第四步：检查并继续**
 
