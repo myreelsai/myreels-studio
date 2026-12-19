@@ -34,6 +34,30 @@ function mockPages(pages, { cap = 100 } = {}) {
   return calls;
 }
 
+test('objectKeyOfMediaUrl：取 private/ 之后完整路径，避免只认文件名', async () => {
+  const { objectKeyOfMediaUrl } = await import('../lib/story/client.js');
+  assert.equal(
+    objectKeyOfMediaUrl('https://image.myreels.tv/private/100081/story_asset_variants_generate.png?token=x'),
+    'private/100081/story_asset_variants_generate.png',
+  );
+  assert.equal(objectKeyOfMediaUrl('private/100081/a/b.png'), 'private/100081/a/b.png');
+  assert.equal(objectKeyOfMediaUrl('https://x/y/p.png'), 'y/p.png');
+});
+
+test('resolveUserFileIdByUrl：同名文件多个时不猜，返回空', async () => {
+  const { resolveUserFileIdByUrl } = await import('../lib/story/client.js');
+  const items = [
+    { id: 1, r2_object_key: 'private/100081/story_asset_variants_generate.png' },
+    { id: 2, r2_object_key: 'private/100082/story_asset_variants_generate.png' },
+  ];
+  globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ data: { items } }) });
+  const hit = await resolveUserFileIdByUrl('http://x', 't', 'private/100081/story_asset_variants_generate.png', '', {});
+  assert.equal(hit, '1');
+  // 完整 key 对不上、只剩同名 → 不能跨项目猜
+  const ambiguous = await resolveUserFileIdByUrl('http://x', 't', 'https://h/private/100099/story_asset_variants_generate.png', '', {});
+  assert.equal(ambiguous, '');
+});
+
 test('httpJsonPaged：逐页取全（111 条 → 2 页）', async () => {
   const all = Array.from({ length: 111 }, (_, i) => ({ id: `a${i}` }));
   const calls = mockPages(all);
