@@ -1,3 +1,4 @@
+import { hasArchivedImage } from '../lib/story/archive.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -141,4 +142,25 @@ test('clientKey 解析：asset / variant，非法返回 null', () => {
   assert.deepEqual(parseDrawClientKey('variant:v1:draw2'), { kind: 'variant', id: 'v1' });
   assert.equal(parseDrawClientKey('probe:in-flight'), null);
   assert.equal(parseDrawClientKey(''), null);
+});
+
+
+test('旧图去重：同一张图只归档一次（忽略签名 query/前缀）', () => {
+  const variants = [
+    { variantType: 'variant_candidate', imageUrl: 'https://image.myreels.tv/private/1/old.png?token=abc', metadata: { archivedFromUrl: 'private/1/old.png', candidateForVariantId: 'v1' } },
+    { variantType: 'lighting_view', imageUrl: 'private/1/current.png' },
+  ];
+  assert.equal(hasArchivedImage(variants, 'https://image.myreels.tv/private/1/old.png', { variantId: 'v1' }), true);
+  assert.equal(hasArchivedImage(variants, 'private/1/old.png', { variantId: 'v1' }), true);
+  assert.equal(hasArchivedImage(variants, 'private/1/new.png', { variantId: 'v1' }), false);
+  assert.equal(hasArchivedImage(variants, '', { variantId: 'v1' }), false);
+});
+
+test('旧图去重按目标隔离：别的变体的候选不算已归档', () => {
+  const variants = [
+    { variantType: 'variant_candidate', imageUrl: 'private/1/same.png', metadata: { candidateForVariantId: 'v1' } },
+  ];
+  assert.equal(hasArchivedImage(variants, 'private/1/same.png', { variantId: 'v1' }), true);
+  assert.equal(hasArchivedImage(variants, 'private/1/same.png', { variantId: 'v2' }), false);
+  assert.equal(hasArchivedImage(variants, 'private/1/same.png', { targetType: 'main' }), false);
 });
