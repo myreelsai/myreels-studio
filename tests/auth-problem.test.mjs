@@ -23,11 +23,15 @@ test('登进别的账号：没有项目但本地有历史 run → 提示账号�
   assert.equal(p.code, 'NO_PROJECTS');
   assert.match(p.message, /本地有 4 个历史 run/);
   assert.match(p.message, /余额 0 点/);
-  assert.match(p.hint, /切换了账号/);
+  assert.match(p.hint, /同一个账号|刷新/);
 });
 
 test('新账号没有任何项目也没有本地 run：不误报', () => {
   assert.equal(describeAuthProblem({ tenantUserId: '9', remoteProjectCount: 0, localRunCount: 0 }), null);
+});
+
+test('没有项目、只有别的身份的 run：不报登录异常（交给普通提示）', () => {
+  assert.equal(describeAuthProblem({ tenantUserId: '9', remoteProjectCount: 0, localRunCount: 0, hiddenRunCount: 7 }), null);
 });
 
 test('已退出登录：不报问题（走退出态展示）', () => {
@@ -50,11 +54,12 @@ test('账号信息接口不可达：报读取失败，而不是 0 点', () => {
 });
 
 
-test('账号有项目但当前身份看不到 → 指出归属原账号', () => {
+test('项目都归属其他操作者 → 指出换回对应账号或主账号（历史项目无归属不再误报）', () => {
   const p = describeAuthProblem({ tenantUserId: '1', remoteProjectCount: 3, visibleProjectCount: 0 });
   assert.equal(p?.code, 'PROJECTS_NOT_VISIBLE');
-  assert.match(p.message, /3 个故事项目/);
-  assert.match(p.hint, /子账号|原账号/);
+  assert.match(p.message, /3 个插件项目/);
+  assert.match(p.message, /归属其他操作者/);
+  assert.match(p.hint, /子账号|主账号/);
 });
 
 test('账号有项目且可见：不报问题', () => {

@@ -29,6 +29,25 @@ test('项目 metadata 的 ownerKey 限制子账号访问', () => {
   assert.equal(localProjectVisible('p1', {}, { userId: '1', ownerKey: 'user:1', isSubaccount: false }), true);
 });
 
+test('同一租户主账号建的项目/run 对子账号可见（来回切号不互相藏）', () => {
+  assert.equal(localProjectVisible('p1', { harnessOwnerKey: 'user:1' }, sub), true);
+  assert.equal(localProjectVisible('p1', { harnessOwnerKey: 'user:2' }, sub), false);
+  assert.equal(localRunVisible({ ownerKey: 'user:1', ownerUserId: '1' }, sub), true);
+  assert.equal(localRunVisible({ ownerKey: 'user:2', ownerUserId: '2' }, sub), false);
+});
+
+test('历史项目（无 ownerKey）对子账号可见，不再因缺席归属字段被藏', () => {
+  assert.equal(localProjectVisible('p1', {}, sub), true);
+});
+
+test('主账号登录：自己子账号建的项目/run 也可见（来回切号不重复建 run）', () => {
+  const user = { userId: '1', ownerKey: 'user:1', isSubaccount: false };
+  assert.equal(localProjectVisible('p1', { harnessOwnerKey: 'sub:7' }, user), true);
+  assert.equal(localRunVisible({ ownerKey: 'sub:7', ownerUserId: '1' }, user), true);
+  // 别的租户的 user:* 仍然不可见
+  assert.equal(localProjectVisible('p1', { harnessOwnerKey: 'user:2' }, user), false);
+});
+
 test('子账号 token 已由后端按 operator 过滤时直接信任项目列表', () => {
   const scoped = { ...sub, tokenProvider: 'subaccount' };
   assert.equal(localProjectVisible('p1', {}, scoped), true);
