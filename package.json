@@ -1,6 +1,6 @@
 {
   "name": "@local/myreels-studio",
-  "version": "0.1.22",
+  "version": "0.1.23",
   "description": "MyReels Studio: short-drama production plugin",
   "type": "module",
   "main": "lib/index.js",
@@ -32,7 +32,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test tests/decisions.test.mjs tests/prompt.test.mjs tests/state.test.mjs tests/payload.test.mjs tests/http.test.mjs tests/subtitle.test.mjs tests/media.test.mjs tests/refs.test.mjs tests/assetqc.test.mjs tests/layout.test.mjs tests/portfolio.test.mjs tests/preflight.test.mjs tests/rules.test.mjs tests/models.test.mjs tests/script.test.mjs tests/script-format.test.mjs tests/contract.test.mjs tests/split.test.mjs tests/fidelity.test.mjs tests/templates.test.mjs tests/template-choice.test.mjs tests/templates-scope.test.mjs tests/analysis.test.mjs tests/owner.test.mjs tests/video-model.test.mjs tests/image-model.test.mjs tests/asset-audit.test.mjs tests/subject-image.test.mjs tests/pool.test.mjs tests/dialogue-fit.test.mjs tests/script-mode.test.mjs tests/domains.test.mjs tests/client-locale.test.mjs tests/subtitle-parse.test.mjs tests/finish.test.mjs tests/subtitle-split.test.mjs tests/subtitle-plan.test.mjs tests/subtitle-align.test.mjs tests/aspect-profile.test.mjs tests/subtitle-width.test.mjs tests/subtitle-guard.test.mjs tests/subtitle-nosplit.test.mjs tests/paging.test.mjs tests/update-check.test.mjs tests/voice.test.mjs tests/candidates.test.mjs tests/auth-problem.test.mjs tests/project-visibility.test.mjs"
+    "test": "node --test tests/decisions.test.mjs tests/prompt.test.mjs tests/state.test.mjs tests/payload.test.mjs tests/http.test.mjs tests/subtitle.test.mjs tests/media.test.mjs tests/refs.test.mjs tests/assetqc.test.mjs tests/layout.test.mjs tests/portfolio.test.mjs tests/preflight.test.mjs tests/rules.test.mjs tests/models.test.mjs tests/script.test.mjs tests/script-format.test.mjs tests/contract.test.mjs tests/split.test.mjs tests/fidelity.test.mjs tests/templates.test.mjs tests/template-choice.test.mjs tests/templates-scope.test.mjs tests/analysis.test.mjs tests/owner.test.mjs tests/video-model.test.mjs tests/image-model.test.mjs tests/asset-audit.test.mjs tests/subject-image.test.mjs tests/pool.test.mjs tests/dialogue-fit.test.mjs tests/script-mode.test.mjs tests/domains.test.mjs tests/client-locale.test.mjs tests/subtitle-parse.test.mjs tests/finish.test.mjs tests/subtitle-split.test.mjs tests/subtitle-plan.test.mjs tests/subtitle-align.test.mjs tests/aspect-profile.test.mjs tests/subtitle-width.test.mjs tests/subtitle-guard.test.mjs tests/subtitle-nosplit.test.mjs tests/paging.test.mjs tests/update-check.test.mjs tests/voice.test.mjs tests/candidates.test.mjs tests/auth-problem.test.mjs tests/project-visibility.test.mjs tests/shot-reroll.test.mjs tests/shot-reroll-report.test.mjs tests/shot-reroll-bump.test.mjs tests/prompt-readiness.test.mjs tests/prompt-fidelity.test.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-rc.1"
