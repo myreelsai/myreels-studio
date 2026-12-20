@@ -39,3 +39,9 @@ test('普通资产给资产名即返回全部变体；不给条件不命中', ()
   assert.equal(matchVariant({ id: 'v7', name: '日常造型' }, {}), false);
   assert.equal(matchVariant({ id: 'v8', name: 'Carol·日常造型' }, { assetName: 'Carol', variantName: '日常造型', assetType: 'character' }), true);
 });
+test('可按 metadata 名字查历史候选（旧图快照·…）', () => {
+  const snap = { id: 'v9', name: null, metadata: { displayName: '旧图快照·纪念石·20261220' } };
+  assert.equal(matchVariant(snap, { variantName: '旧图快照' }), true);
+  assert.equal(matchVariant(snap, { variantName: '纪念石' }), true);
+  assert.equal(matchVariant(snap, { variantName: '蜡烛' }), false);
+});
