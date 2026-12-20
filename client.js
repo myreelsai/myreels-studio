@@ -107,6 +107,7 @@ window.__ModuleLoader__.load({
                 ? Number(json.pointsBalance)
                 : null;
               const shouldRetryPoints = Boolean(json?.auth && !json.auth.loggedOut)
+                && !json?.authProblem
                 && (nextPoints === null || nextPoints === 0);
               if (!shouldRetryPoints) pointsRetryRef.current = 0;
               setData((prev) => {
@@ -118,6 +119,8 @@ window.__ModuleLoader__.load({
                   runs: Array.isArray(json?.runs) ? json.runs : [],
                   projects: Array.isArray(json?.projects) ? json.projects : [],
                   auth: json?.auth || null,
+                  authProblem: json?.authProblem || null,
+                  notice: json?.notice || null,
                   profile: json?.profile || null,
                   pointsBalance: keepPrevious
                     ? (Number.isFinite(prev.pointsBalance) ? prev.pointsBalance : null)
@@ -403,17 +406,30 @@ window.__ModuleLoader__.load({
         const authIdentity = data.auth?.operatorType === 'subaccount'
           ? (data.auth?.operatorLabel || data.auth?.username)
           : data.auth?.username;
-        const displayName = loggedOut ? '' : (data.profile?.displayName || data.profile?.username || authIdentity || (data.auth?.userId ? `${t('userFallback')} ${data.auth.userId}` : ''));
+        const authProblem = loggedOut ? null : (data.authProblem || null);
+        const displayName = loggedOut || authProblem ? '' : (data.profile?.displayName || data.profile?.username || authIdentity || (data.auth?.userId ? `${t('userFallback')} ${data.auth.userId}` : ''));
+        const problemBanner = authProblem
+          ? h('div', { style: styles.problemBanner },
+              h('div', { style: styles.problemTitle }, `${t('loginProblemTitle')}: ${authProblem.message || ''}`),
+              authProblem.hint ? h('div', { style: styles.problemHint }, authProblem.hint) : null,
+            )
+          : null;
+        const noticeLine = !loggedOut && !authProblem && data.notice
+          ? h('div', { style: styles.noticeLine }, data.notice)
+          : null;
         const header = h('div', { style: styles.header },
           h('div', null,
             h('h1', { style: styles.title }, t('panelTitle')),
             h('div', { style: styles.subtitle }, t('panelSubtitle') + ((data.pluginVersion || data.update?.localVersion) ? ' · v' + (data.pluginVersion || data.update?.localVersion) : '')),
           ),
           h('div', { style: styles.userInfo },
-            displayName
-              ? h('span', { style: styles.userName }, displayName)
-              : null,
-            !loggedOut && Number.isFinite(data.pointsBalance)
+            authProblem
+              ? h('span', {
+                  style: { ...styles.userName, color: '#b91c1c' },
+                  title: [authProblem.message, authProblem.hint].filter(Boolean).join('\n'),
+                }, t('loginProblemTitle'))
+              : (displayName ? h('span', { style: styles.userName }, displayName) : null),
+            !loggedOut && !authProblem && Number.isFinite(data.pointsBalance)
               ? h('div', {
                   style: styles.quotaWrap,
                   onMouseEnter: () => setQuotaOpen(true),
@@ -514,7 +530,8 @@ window.__ModuleLoader__.load({
         } else if (data.error) {
           body = h('div', { style: styles.error }, `${t('loadFailed')}: ${data.error}`, h('div', { style: { marginTop: '10px' } }, refreshTasksButton));
         } else if (!data.runs.length && !(data.projects || []).length) {
-          body = h('div', { style: styles.empty }, t('empty'), h('div', { style: { marginTop: '10px' } }, refreshTasksButton));
+          // 登录/账号有问题时上方的红色横幅已经说明原因，这里不再提示"去起一单"（会误导）。
+          body = h('div', { style: styles.empty }, authProblem ? t('loginProblemTitle') : t('empty'), h('div', { style: { marginTop: '10px' } }, refreshTasksButton));
         } else {
           const groups = [];
           const byProject = new Map();
@@ -808,6 +825,7 @@ window.__ModuleLoader__.load({
                           )
                         : null,
                     ),
+                h('div', { style: styles.authFooterHint }, t('switchAccountHint')),
               ),
             )
           : null;
@@ -836,7 +854,7 @@ window.__ModuleLoader__.load({
             h('div', { style: styles.loadingSpinner }),
             h('div', null, t('loadingProject')),
           ) : null,
-          authPanel, header, updateBanner, autonomyLayer, embeddedPanel || body, embeddedPanel ? null : detailCard);
+          authPanel, problemBanner, header, noticeLine, updateBanner, autonomyLayer, embeddedPanel || body, embeddedPanel ? null : detailCard);
       };
     }
 
@@ -903,6 +921,8 @@ window.__ModuleLoader__.load({
           authCallbackEmpty: 'Paste the callback link first.',
           loginTitle: 'Sign in with MyReels',
           userFallback: 'User',
+          loginProblemTitle: 'Sign-in problem',
+          switchAccountHint: 'Switch account: sign out on the MyReels site first, then sign out here and sign in again.',
           quotaDetails: 'Monthly / weekly quota',
           quotaMonthlyRemaining: 'Monthly remaining',
           quotaMonthlyUsed: 'Monthly used',
@@ -978,6 +998,8 @@ window.__ModuleLoader__.load({
           authCallbackEmpty: '请先粘贴回调链接。',
           loginTitle: '登录 MyReels',
           userFallback: '用户',
+          loginProblemTitle: '登录异常',
+          switchAccountHint: '换账号：先在 MyReels 网页退出登录，再点这里「退出登录」，然后用目标账号登录。',
           quotaDetails: '本月 / 本周额度',
           quotaMonthlyRemaining: '本月剩余',
           quotaMonthlyUsed: '本月已用',
@@ -992,7 +1014,7 @@ window.__ModuleLoader__.load({
           loginWindowHint: '请在打开的窗口中完成登录，成功后本面板会自动关闭。',
           reopenLoginWindow: '重新打开登录窗口',
           oauthBrowserHint: '微信/扫码登录如果停在成功页，请改为在浏览器中打开完成登录。',
-          loggedOutHint: '插件登录态已清除，项目文件未删除。',
+          loggedOutHint: '插件登录态已清除，项目文件未删除。注意：MyReels 网页可能还登着旧账号，换账号前先在网页退出登录。',
           loginAgain: '重新登录',
           pointsUnit: '点',
           refresh: '刷新任务',
@@ -1037,6 +1059,11 @@ window.__ModuleLoader__.load({
           subtitle: { marginTop: '4px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
           userInfo: { display: 'flex', alignItems: 'center', gap: '12px', marginLeft: 'auto', marginRight: '4px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', whiteSpace: 'nowrap' },
           userName: { color: 'var(--dsw-alias-label-primary)', fontWeight: 600 },
+          problemBanner: { margin: '0 0 14px', padding: '10px 12px', border: '1px solid #fecaca', borderRadius: '8px', background: '#fef2f2', color: '#991b1b' },
+          problemTitle: { fontSize: '13px', fontWeight: 600 },
+          problemHint: { marginTop: '4px', fontSize: '12px', color: '#b91c1c', lineHeight: 1.5 },
+          noticeLine: { margin: '-6px 0 14px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
+          authFooterHint: { flexShrink: 0, padding: '10px 16px', borderTop: '1px solid var(--dsw-alias-border-l1)', fontSize: '12px', lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)', whiteSpace: 'normal', overflowWrap: 'anywhere' },
           quotaWrap: { position: 'relative', display: 'inline-flex', alignItems: 'center' },
           quotaPanel: { position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 50, minWidth: '230px', padding: '10px 12px', borderRadius: '10px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-base)', boxShadow: '0 12px 32px rgba(0,0,0,.18)', display: 'flex', flexDirection: 'column', gap: '7px' },
           quotaRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '18px', fontSize: '12px', whiteSpace: 'nowrap' },
