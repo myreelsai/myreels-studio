@@ -231,7 +231,7 @@ myreels_snapshot runId=<接入返回的 runId>
 - **资产预览**：剧名那一行右侧的「资产预览」，查看角色、场景参考图。
 - **任务详情**：点任意一条 run，展开「任务详情」，能看到集数、资产有图数、分镜视频数、下一步建议和成片路径。
 - **预览成片**：该集有视频后，详情卡里出现「预览成片」，直接在面板内播放；也可以在会话中用 `myreels_preview` 生成本地 HTML 画廊。
-- **成片文件**：`<工作区>/myreels-runs/<剧名>/epNN/epNN.mp4`。有分镜缺失时只输出 `epNN.partial.mp4`，不会覆盖正式成片。
+- **成片文件**：正式成片在 `<产物根>/<剧名>/成片/epNN.mp4`；分镜拼接、预览版、字幕和检查单在 `<产物根>/<剧名>/素材/epNN/`。有分镜缺失时只输出 `epNN.partial.mp4`，不会覆盖正式成片。
 - **项目报告**：用 `myreels_report` 输出 Markdown 报告，详情卡里也有「查看报告」入口。
 
 ## 登录说明
@@ -298,14 +298,21 @@ myreels_snapshot runId=<接入返回的 runId>
 
 ### 成片
 
-- 分镜视频下载与拼接
-- 缺镜保护：只输出 partial 成片，不覆盖正式成片
-- Markdown 项目报告
+- `myreels_render`：把该集分镜视频按顺序拼接为整集 mp4（默认归一化 1080x1920 / 30fps）。缺镜时只输出 `<剧名>/素材/epNN/epNN.partial.mp4`，不覆盖正式成片。
+- `myreels_finish`：归一化 + 拼接 + 烧字幕，同时产出检查单与修复清单，默认写 `<剧名>/素材/epNN/epNN.preview.mp4`；传 `final=true` 才写正式成片 `<剧名>/成片/epNN.mp4`，旧成片自动归档到 `<剧名>/素材/epNN/history/epNN.<时间戳>.mp4`。
+- 字幕：文字与台词逐字一致（ASR 只用于对时）；断句由 Agent 写入 `epNN.subtitle-plan.json` 决定，`myreels_finish` 按该方案生成 `epNN.srt` 并烧录，横屏 / 竖屏 / 方屏自动选字号与行距。
+- 精修：`myreels_finish` 会给出素材包和 `epNN.review.md`、`epNN.repair.json`，按清单在剪映里修完导出后覆盖 `<剧名>/成片/epNN.mp4`。
+- 产物根目录默认 `<工作区>/myreels-runs`，可用 `myreels_storage set` 改（`workspaceDir` / `runsRoot`）。
+- Markdown 项目报告：`myreels_report` 输出 `<剧名>/素材/epNN/report.md`。
 
 ## 本地数据
 
 - 登录凭据只保存在本机
-- 图片、分镜视频和成片默认放在工作区的 `myreels-runs/`
+- 图片、分镜视频和成片默认放在工作区的 `myreels-runs/`；`myreels_storage get` 查看当前产物根目录，`set` 可改
+- 目录结构：
+  - `<root>/<剧名>/成片/epNN.mp4` 正式成片
+  - `<root>/<剧名>/素材/epNN/epNN.mp4` 分镜拼接；`epNN.preview.mp4` 预览版；`epNN.partial.mp4` 缺镜版
+  - `<root>/<剧名>/素材/epNN/` 下还有 `epNN.srt`、`epNN.subtitle-plan.json`、`epNN.review.md`、`epNN.repair.json`、`report.md`、`history/`
 - 不要把登录凭据或环境变量文件提交到仓库
 
 ## 开发

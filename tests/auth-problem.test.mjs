@@ -18,12 +18,12 @@ test('授权失效（401 oauth）提示重新登录', () => {
   assert.equal(p.code, 'AUTH_EXPIRED');
 });
 
-test('登进别的账号：没有项目但本地有历史 run → 提示账号切换', () => {
-  const p = describeAuthProblem({ tenantUserId: '1', remoteProjectCount: 0, localRunCount: 4, pointsBalance: 0 });
-  assert.equal(p.code, 'NO_PROJECTS');
-  assert.match(p.message, /本地有 4 个历史 run/);
-  assert.match(p.message, /余额 0 点/);
-  assert.match(p.hint, /同一个账号|刷新/);
+test('没有项目但本地有可用 run：不报登录异常（交给普通提示）', () => {
+  assert.equal(describeAuthProblem({ tenantUserId: '1', remoteProjectCount: 0, localRunCount: 4, pointsBalance: 0 }), null);
+});
+
+test('没有项目也没有 run：不报登录异常（新建即可）', () => {
+  assert.equal(describeAuthProblem({ tenantUserId: '1', remoteProjectCount: 0, localRunCount: 0, pointsBalance: 0 }), null);
 });
 
 test('新账号没有任何项目也没有本地 run：不误报', () => {
@@ -32,6 +32,15 @@ test('新账号没有任何项目也没有本地 run：不误报', () => {
 
 test('没有项目、只有别的身份的 run：不报登录异常（交给普通提示）', () => {
   assert.equal(describeAuthProblem({ tenantUserId: '9', remoteProjectCount: 0, localRunCount: 0, hiddenRunCount: 7 }), null);
+});
+
+test('有项目但都不可见，却还有可用 run：不报登录异常（实际能用）', () => {
+  assert.equal(describeAuthProblem({ tenantUserId: '100004', remoteProjectCount: 12, visibleProjectCount: 0, localRunCount: 1, pointsBalance: 1140999 }), null);
+});
+
+test('有项目、不可见、也没有可用 run：仍然明确报出', () => {
+  const p = describeAuthProblem({ tenantUserId: '100004', remoteProjectCount: 12, visibleProjectCount: 0, localRunCount: 0 });
+  assert.equal(p?.code, 'PROJECTS_NOT_VISIBLE');
 });
 
 test('已退出登录：不报问题（走退出态展示）', () => {
