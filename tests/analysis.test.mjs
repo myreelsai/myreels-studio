@@ -6,6 +6,7 @@ import {
   analysisSettingsText,
   needsAnalysisConfirmation,
   projectSettingsReady,
+  shotDurationChoices,
 } from '../lib/story/analysis.js';
 import { buildAnalyzeRequest } from '../lib/story/client.js';
 
@@ -61,4 +62,13 @@ test('项目分析参数映射到提交字段', () => {
   assert.equal(settings.outputLanguage, 'ja');
   assert.equal(settings.aspectRatio, '9:16');
   assert.match(analysisSettingsText(settings), /人工/);
+});
+
+test('分镜时长上限档位跟平台分析工具 schema 走（含 45 档）', () => {
+  const tool = { userInputSchema: { shot_duration_seconds: { options: [{ value: 0 }, { value: 15 }, { value: 30 }, { value: 45 }] } } };
+  assert.deepEqual(shotDurationChoices(tool, 30), [15, 30, 45]);
+  // 已保存的旧值（如 60）不丢，仍在选项里可见
+  assert.deepEqual(shotDurationChoices(tool, 60), [15, 30, 45, 60]);
+  // 拿不到 schema 时退回兜底档位（含 45）
+  assert.deepEqual(shotDurationChoices(null, 30), [15, 30, 45]);
 });

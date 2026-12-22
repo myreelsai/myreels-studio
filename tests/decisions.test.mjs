@@ -52,10 +52,13 @@ test('retryTargets 只挑可重试的失败项并自增', () => {
   assert.equal(out[0].retries, 1);
 });
 
-test('qcDurationOk 边界', () => {
+test('qcDurationOk 边界：支持 45/60 档，上限放宽到 60.5', () => {
   assert.equal(qcDurationOk(3), true);
   assert.equal(qcDurationOk(0.5), false);
-  assert.equal(qcDurationOk(31), false);
+  assert.equal(qcDurationOk(31), true);
+  assert.equal(qcDurationOk(45), true);
+  assert.equal(qcDurationOk(60), true);
+  assert.equal(qcDurationOk(61), false);
   assert.equal(qcDurationOk(NaN), false);
 });
 
