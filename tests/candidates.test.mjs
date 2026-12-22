@@ -164,3 +164,12 @@ test('旧图去重按目标隔离：别的变体的候选不算已归档', () =>
   assert.equal(hasArchivedImage(variants, 'private/1/same.png', { variantId: 'v2' }), false);
   assert.equal(hasArchivedImage(variants, 'private/1/same.png', { targetType: 'main' }), false);
 });
+
+test('旧图去重（主图）：当前主图本身就是之前的抽卡候选 → 视为已保留，不再重复归档/阻断', () => {
+  const variants = [
+    { variantType: 'asset_candidate', imageUrl: 'private/1/main.png', metadata: { source: 'story_workbench_asset_candidate' } },
+    { variantType: 'costume', imageUrl: 'private/1/costume.png' },
+  ];
+  assert.equal(hasArchivedImage(variants, 'https://image.myreels.tv/private/1/main.png?token=x', { targetType: 'main' }), true);
+  assert.equal(hasArchivedImage(variants, 'private/1/other.png', { targetType: 'main' }), false);
+});
