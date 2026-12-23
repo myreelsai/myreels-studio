@@ -129,7 +129,38 @@ test('变体：先归档旧图成候选，再 sync 写回新图', async () => {
     assert.equal(snap.imageUrl, 'https://img/oldv.png');
     assert.equal(snap.metadata.candidateForVariantId, 'v1');
     assert.equal(snap.metadata.autoArchived, true);
-    assert.equal(stub.calls[syncIdx].body.variantId, 'cand1');
-    assert.equal(stub.calls[syncIdx].body.parentVariantId, 'v1');
+    assert.equal(stub.calls[syncIdx].body.variantId, 'v1', 'sync 必须指向目标变体，而不是候选 id');
+    assert.equal(stub.calls[syncIdx].body.parentVariantId, 'cand1');
+    assert.equal(stub.calls[syncIdx].body.storyAssetId, 'a1');
+  } finally { stub.restore(); }
+});
+
+test('变体：sync 没写回目标变体时退回 patch，并带 status/thumbnailUrl', async () => {
+  let variant = { id: 'v1', name: '造型A', variantType: 'costume', prompt: 'p', imageUrl: 'https://img/oldv.png', userFileId: 9 };
+  const stub = stubFetch((c) => {
+    if (c.method === 'GET' && c.path === '/api/v1/story-assets/a1/variants') return jsonRes(200, { success: true, data: { items: [variant] } });
+    if (c.method === 'POST' && c.path === '/api/v1/story-assets/a1/variants') return jsonRes(200, { success: true, data: { id: 'snapv2' } });
+    // sync 返回 200 但并没有更新目标变体（模拟平台忽略/写错目标）
+    if (c.method === 'POST' && c.path === '/api/v1/story-workbench/generated-results/sync') return jsonRes(200, { success: true, data: { ok: true } });
+    if (c.method === 'POST' && c.path === '/api/v1/story-asset-variants/v1') {
+      variant = { ...variant, imageUrl: c.body.imageUrl, userFileId: c.body.userFileId ?? variant.userFileId };
+      return jsonRes(200, { success: true, data: variant });
+    }
+    return jsonRes(404, { success: false });
+  });
+  try {
+    const r = await applyCandidateImage({
+      base: BASE, token: 't', storyProjectId: 'p1', assetId: 'a1', targetType: 'variant', targetVariantId: 'v1',
+      candidateId: 'cand1', candidateVariantType: 'variant_candidate', imageUrl: 'https://img/newv.png', userFileId: 8, taskId: 'task1',
+      listVariants: async () => [variant],
+    });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const patch = stub.calls.find((c) => c.method === 'POST' && c.path === '/api/v1/story-asset-variants/v1');
+    assert.ok(patch, 'sync 没写回时必须走 patch');
+    assert.equal(patch.body.status, 'completed');
+    assert.equal(patch.body.thumbnailUrl, 'https://img/newv.png');
+    assert.equal(patch.body.imageUrl, 'https://img/newv.png');
+    assert.equal(patch.body.userFileId, 8);
+    assert.equal(variant.imageUrl, 'https://img/newv.png');
   } finally { stub.restore(); }
 });

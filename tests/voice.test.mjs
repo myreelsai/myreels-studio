@@ -20,6 +20,7 @@ import {
   pickDoubaoSpeaker,
   voiceMediaObjectKey,
   resolvePlayableVoiceUrl,
+  generateAssetVoice,
 } from '../lib/story/voice.js';
 import { buildShotVideoItemFromParts } from '../lib/story/payload.js';
 
@@ -590,4 +591,170 @@ test('accept-language follows the requested library language', () => {
   assert.match(acceptLanguage('ja'), /^ja/);
   assert.match(acceptLanguage('en'), /^en/);
   assert.match(acceptLanguage(''), /^zh/);
+});
+
+test('generateAssetVoice imports task audio into user-files when platform does not register it', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  const jsonResponse = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    const method = String(options.method || 'GET').toUpperCase();
+    calls.push(`${method} ${target}`);
+    if (target.endsWith('/api/v1/story-projects/proj-1/assets/generate-batch')) {
+      return jsonResponse({ success: true, data: { items: [{ taskId: 'task-audio-1' }] } });
+    }
+    if (target.endsWith('/api/v1/tasks/task-audio-1')) {
+      return jsonResponse({ success: true, data: {
+        status: 'completed',
+        resultUrls: [{ url: 'https://cdn.test/private/1/audio_1.mp3', s3Info: { r2_object_key: 'private/1/audio_1.mp3', file_type: 'audio/mpeg' }, mediaInfo: { duration: 6 } }],
+      } });
+    }
+    if (target.includes('/api/v1/user-files?limit=100&file_type=audio')) return jsonResponse({ success: true, data: [] });
+    if (target.includes('/api/v1/user-files?limit=50')) return jsonResponse({ success: true, data: [] });
+    if (target === 'https://cdn.test/private/1/audio_1.mp3') return new Response(Buffer.from('fake-mp3-bytes'), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    if (target.endsWith('/api/v1/user-files/upload')) return jsonResponse({ success: true, data: { uploadUrl: 'https://upload.test/put', objectKey: 'private/1/uploaded.mp3' }, objectKey: 'private/1/uploaded.mp3' });
+    if (target === 'https://upload.test/put') return new Response('', { status: 200, headers: { etag: 'etag-1' } });
+    if (target.endsWith('/api/v1/user-files/upload/confirm')) return jsonResponse({ success: true, data: { id: 777 } });
+    if (target.endsWith('/api/v1/story-assets/asset-1/voice-binding')) return jsonResponse({ success: true });
+    return jsonResponse({ success: false, message: `unexpected ${method} ${target}` }, 500);
+  };
+  try {
+    const tools = [{ id: 'tool-audio', serviceId: 'svc-audio', tags: ['t2a'], modelName: 'seed-audio-1.0', slug: 'seed-audio-1.0' }];
+    const result = await generateAssetVoice({
+      base: 'https://api.test',
+      token: 't',
+      asset: { id: 'asset-1', name: '阿福', gender: '男', age: '25' },
+      projectId: 'proj-1',
+      metadata: { defaultVoiceModel: 'seed-audio-1.0' },
+      tools,
+      sampleText: '你好，我是阿福。',
+      intervalMs: 1,
+      maxRounds: 1,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.fileId, 777);
+    assert.ok(calls.some((line) => line === 'POST https://api.test/api/v1/user-files/upload/confirm'));
+    assert.ok(calls.some((line) => line === 'POST https://api.test/api/v1/story-assets/asset-1/voice-binding'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('generateAssetVoice restores role main image overwritten by audio task writeback', async () => {
+  let currentAsset = {
+    id: 'asset-1', name: '苏明漪', gender: '女', age: '25',
+    referenceImageUrl: 'private/100081/image_old.png', referenceUserFileId: 69003,
+    metadata: { taskId: 'old-task', custom: 'keep', resultFile: { url: 'private/100081/image_old.png' } },
+  };
+  let polluted = false;
+  let putBody = null;
+  let bindBody = null;
+  const originalFetch = globalThis.fetch;
+  const jsonResponse = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    const method = String(options.method || 'GET').toUpperCase();
+    if (target.endsWith('/api/v1/story-projects/proj-1/assets/generate-batch')) {
+      return jsonResponse({ success: true, data: { items: [{ taskId: 'task-audio-1' }] } });
+    }
+    if (target.endsWith('/api/v1/tasks/task-audio-1')) {
+      if (!polluted) {
+        polluted = true;
+        currentAsset = {
+          ...currentAsset,
+          referenceImageUrl: 'https://image.myreels.tv/private/100081/audio_20261223135123882_0.mp3',
+          referenceUserFileId: null,
+          metadata: { editedBy: 'story_workbench', taskId: 'task-audio-1', resultFile: { url: 'https://image.myreels.tv/private/100081/audio_20261223135123882_0.mp3', s3Info: { file_type: 'audio/mpeg' } } },
+        };
+      }
+      return jsonResponse({ success: true, data: { status: 'completed', resultUrls: [{ url: 'https://image.myreels.tv/private/100081/audio_20261223135123882_0.mp3', s3Info: { r2_object_key: 'private/100081/audio_20261223135123882_0.mp3', file_type: 'audio/mpeg' }, mediaInfo: { duration: 6 } }] } });
+    }
+    if (target.includes('/api/v1/user-files?limit=100&file_type=audio')) return jsonResponse({ success: true, data: [] });
+    if (target.includes('/api/v1/user-files?limit=50')) return jsonResponse({ success: true, data: [] });
+    if (target === 'https://image.myreels.tv/private/100081/audio_20261223135123882_0.mp3') return new Response(Buffer.from('fake-mp3'), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    if (target.endsWith('/api/v1/user-files/upload')) return jsonResponse({ success: true, data: { uploadUrl: 'https://upload.test/put', objectKey: 'private/1/voice.mp3' }, objectKey: 'private/1/voice.mp3' });
+    if (target === 'https://upload.test/put') return new Response('', { status: 200, headers: { etag: 'e1' } });
+    if (target.endsWith('/api/v1/user-files/upload/confirm')) return jsonResponse({ success: true, data: { id: 700 } });
+    if (target.endsWith('/api/v1/story-assets/asset-1') && method === 'GET') return jsonResponse({ success: true, data: currentAsset });
+    if (target.endsWith('/api/v1/story-assets/asset-1') && method === 'PUT') {
+      putBody = JSON.parse(String(options.body || '{}'));
+      currentAsset = { ...currentAsset, referenceImageUrl: putBody.referenceImageUrl, referenceUserFileId: putBody.referenceUserFileId, metadata: putBody.metadata ?? currentAsset.metadata };
+      return jsonResponse({ success: true, data: currentAsset });
+    }
+    if (target.endsWith('/api/v1/story-assets/asset-1/voice-binding')) {
+      bindBody = JSON.parse(String(options.body || '{}'));
+      return jsonResponse({ success: true });
+    }
+    return jsonResponse({ success: false, message: 'unexpected ' + method + ' ' + target }, 500);
+  };
+  try {
+    const tools = [{ id: 'tool-audio', serviceId: 'svc-audio', tags: ['t2a'], modelName: 'seed-audio-1.0', slug: 'seed-audio-1.0' }];
+    const result = await generateAssetVoice({
+      base: 'https://api.test', token: 't', asset: { ...currentAsset }, projectId: 'proj-1',
+      metadata: { defaultVoiceModel: 'seed-audio-1.0' }, tools, sampleText: '你好，我是苏明漪。', intervalMs: 1, maxRounds: 1,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.mainImageRestored, true);
+    assert.equal(bindBody?.voice, 'story-user-file:700');
+    assert.equal(putBody?.referenceImageUrl, 'private/100081/image_old.png');
+    assert.equal(putBody?.referenceUserFileId, 69003);
+    assert.equal(putBody?.metadata?.taskId, 'old-task');
+    assert.equal(putBody?.metadata?.custom, 'keep');
+    assert.equal(putBody?.metadata?.resultFile?.url, 'private/100081/image_old.png');
+    assert.equal(currentAsset.referenceImageUrl, 'private/100081/image_old.png');
+    assert.equal(currentAsset.referenceUserFileId, 69003);
+    assert.equal(currentAsset.attributes?.voice, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('generateAssetVoice falls back to reference-only PUT when metadata restore is rejected', async () => {
+  let currentAsset = { id: 'asset-1', name: '苏明漪', gender: '女', age: '25', referenceImageUrl: 'private/100081/image_old.png', referenceUserFileId: 69003, metadata: { taskId: 'old-task' } };
+  let polluted = false;
+  const puts = [];
+  const originalFetch = globalThis.fetch;
+  const jsonResponse = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    const method = String(options.method || 'GET').toUpperCase();
+    if (target.endsWith('/assets/generate-batch')) return jsonResponse({ success: true, data: { items: [{ taskId: 'task-audio-2' }] } });
+    if (target.endsWith('/api/v1/tasks/task-audio-2')) {
+      if (!polluted) {
+        polluted = true;
+        currentAsset = { ...currentAsset, referenceImageUrl: 'private/100081/audio_20261223135123882_0.mp3', referenceUserFileId: null, metadata: { taskId: 'task-audio-2' } };
+      }
+      return jsonResponse({ success: true, data: { status: 'completed', resultUrls: [{ url: 'https://cdn.test/private/100081/audio_20261223135123882_0.mp3', s3Info: { r2_object_key: 'private/100081/audio_20261223135123882_0.mp3', file_type: 'audio/mpeg' }, mediaInfo: { duration: 6 } }] } });
+    }
+    if (target.includes('/user-files?limit=100&file_type=audio')) return jsonResponse({ success: true, data: [] });
+    if (target.includes('/user-files?limit=50')) return jsonResponse({ success: true, data: [] });
+    if (target === 'https://cdn.test/private/100081/audio_20261223135123882_0.mp3') return new Response(Buffer.from('mp3'), { status: 200 });
+    if (target.endsWith('/api/v1/user-files/upload')) return jsonResponse({ success: true, data: { uploadUrl: 'https://upload.test/put', objectKey: 'private/1/voice.mp3' }, objectKey: 'private/1/voice.mp3' });
+    if (target === 'https://upload.test/put') return new Response('', { status: 200, headers: { etag: 'e1' } });
+    if (target.endsWith('/api/v1/user-files/upload/confirm')) return jsonResponse({ success: true, data: { id: 701 } });
+    if (target.endsWith('/api/v1/story-assets/asset-1') && method === 'GET') return jsonResponse({ success: true, data: currentAsset });
+    if (target.endsWith('/api/v1/story-assets/asset-1') && method === 'PUT') {
+      const body = JSON.parse(String(options.body || '{}'));
+      puts.push(body);
+      if (body.metadata) return jsonResponse({ success: false, message: 'metadata not allowed' }, 400);
+      currentAsset = { ...currentAsset, referenceImageUrl: body.referenceImageUrl, referenceUserFileId: body.referenceUserFileId };
+      return jsonResponse({ success: true, data: currentAsset });
+    }
+    if (target.endsWith('/api/v1/story-assets/asset-1/voice-binding')) return jsonResponse({ success: true });
+    return jsonResponse({ success: false, message: 'unexpected ' + method + ' ' + target }, 500);
+  };
+  try {
+    const tools = [{ id: 'tool-audio', serviceId: 'svc-audio', tags: ['t2a'], modelName: 'seed-audio-1.0', slug: 'seed-audio-1.0' }];
+    const result = await generateAssetVoice({ base: 'https://api.test', token: 't', asset: { ...currentAsset }, projectId: 'proj-1', metadata: {}, tools, sampleText: '你好', intervalMs: 1, maxRounds: 1 });
+    assert.equal(result.ok, true);
+    assert.equal(result.mainImageRestored, true);
+    assert.ok(puts.length >= 2);
+    assert.equal(puts[0].referenceImageUrl, 'private/100081/image_old.png');
+    assert.equal(puts[1].metadata, undefined);
+    assert.equal(puts[1].referenceUserFileId, 69003);
+    assert.equal(currentAsset.referenceImageUrl, 'private/100081/image_old.png');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
