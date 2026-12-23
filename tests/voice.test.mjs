@@ -758,3 +758,120 @@ test('generateAssetVoice falls back to reference-only PUT when metadata restore 
     globalThis.fetch = originalFetch;
   }
 });
+
+test('generateAssetVoice: legacy audio-polluted main is healed with an in-use costume image (never restores audio as main)', async () => {
+  let currentAsset = {
+    id: 'asset-1', name: '杀婆手下棍夫', gender: '男', age: '25-35岁',
+    // 生成前主图就已经是旧 bug 写进去的音频
+    referenceImageUrl: 'private/100081/audio_old_0.mp3', referenceUserFileId: null,
+    metadata: { taskId: 'polluted-task', resultFile: { url: 'private/100081/audio_old_0.mp3' }, custom: 'keep' },
+  };
+  const variants = [
+    { id: 'cand-1', variantType: 'asset_candidate', imageUrl: 'private/100081/audio_candidate.mp3', userFileId: null },
+    { id: 'style-1', variantType: 'costume', name: '市井打手造型', imageUrl: 'private/100081/image_style.png', userFileId: 63247 },
+  ];
+  let polluted = false;
+  const puts = [];
+  let bindBody = null;
+  const originalFetch = globalThis.fetch;
+  const jsonResponse = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    const method = String(options.method || 'GET').toUpperCase();
+    if (target.endsWith('/api/v1/story-projects/proj-1/assets/generate-batch')) return jsonResponse({ success: true, data: { items: [{ taskId: 'task-audio-3' }] } });
+    if (target.endsWith('/api/v1/tasks/task-audio-3')) {
+      if (!polluted) {
+        polluted = true;
+        currentAsset = { ...currentAsset, referenceImageUrl: 'https://image.myreels.tv/private/100081/audio_20261223151857438_0.mp3', referenceUserFileId: null };
+      }
+      return jsonResponse({ success: true, data: { status: 'completed', resultUrls: [{ url: 'https://cdn.test/private/100081/audio_20261223151857438_0.mp3', s3Info: { r2_object_key: 'private/100081/audio_20261223151857438_0.mp3', file_type: 'audio/mpeg' }, mediaInfo: { duration: 6 } }] } });
+    }
+    if (target.includes('/api/v1/user-files?limit=100&file_type=audio')) return jsonResponse({ success: true, data: [{ id: 801, r2_object_key: 'private/100081/audio_20261223151857438_0.mp3' }] });
+    if (target.includes('/api/v1/user-files?limit=50')) return jsonResponse({ success: true, data: [] });
+    if (target.includes('/api/v1/story-assets/asset-1/variants')) return jsonResponse({ success: true, data: { items: variants } });
+    if (target.endsWith('/api/v1/story-assets/asset-1') && method === 'GET') return jsonResponse({ success: true, data: currentAsset });
+    if (target.endsWith('/api/v1/story-assets/asset-1') && method === 'PUT') {
+      const body = JSON.parse(String(options.body || '{}'));
+      puts.push(body);
+      currentAsset = { ...currentAsset, referenceImageUrl: body.referenceImageUrl, referenceUserFileId: body.referenceUserFileId, metadata: body.metadata ?? currentAsset.metadata };
+      return jsonResponse({ success: true, data: currentAsset });
+    }
+    if (target.endsWith('/api/v1/story-assets/asset-1/voice-binding')) {
+      bindBody = JSON.parse(String(options.body || '{}'));
+      return jsonResponse({ success: true });
+    }
+    return jsonResponse({ success: false, message: 'unexpected ' + method + ' ' + target }, 500);
+  };
+  try {
+    const tools = [{ id: 'tool-audio', serviceId: 'svc-audio', tags: ['t2a'], modelName: 'seed-audio-1.0', slug: 'seed-audio-1.0' }];
+    const result = await generateAssetVoice({
+      base: 'https://api.test', token: 't', asset: { ...currentAsset }, projectId: 'proj-1',
+      metadata: { defaultVoiceModel: 'seed-audio-1.0' }, tools, sampleText: '你好，我是棍夫。', intervalMs: 1, maxRounds: 1,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.mainImageRestored, true);
+    assert.equal(puts.length, 1, '只写一次还原：主图应落到造型图，而不是先清空再写');
+    assert.equal(puts[0].referenceImageUrl, 'private/100081/image_style.png', '应退回仍在用的造型图，而不是把音频写回主图');
+    assert.equal(puts[0].referenceUserFileId, 63247);
+    assert.equal(puts[0].metadata, undefined, '不再把被污染的旧 metadata 写回去');
+    assert.equal(currentAsset.referenceImageUrl, 'private/100081/image_style.png');
+    assert.equal(currentAsset.referenceUserFileId, 63247);
+    assert.equal(bindBody?.voice, 'story-user-file:801');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('generateAssetVoice: empty main image before generation is healed with an in-use costume image as well', async () => {
+  let currentAsset = { id: 'asset-1', name: '杀婆手下棍夫', gender: '男', age: '25-35岁', referenceImageUrl: null, referenceUserFileId: null, metadata: null };
+  const variants = [
+    { id: 'cand-1', variantType: 'variant_candidate', imageUrl: 'https://image.myreels.tv/private/100081/audio_candidate.mp3', userFileId: null },
+    { id: 'style-1', variantType: 'costume', name: '市井打手造型', imageUrl: 'https://image.myreels.tv/private/100081/image_style.png', userFileId: 63247 },
+  ];
+  let polluted = false;
+  const puts = [];
+  let variantsRequested = 0;
+  const originalFetch = globalThis.fetch;
+  const jsonResponse = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    const method = String(options.method || 'GET').toUpperCase();
+    if (target.endsWith('/api/v1/story-projects/proj-1/assets/generate-batch')) return jsonResponse({ success: true, data: { items: [{ taskId: 'task-audio-4' }] } });
+    if (target.endsWith('/api/v1/tasks/task-audio-4')) {
+      if (!polluted) {
+        polluted = true;
+        currentAsset = { ...currentAsset, referenceImageUrl: 'https://image.myreels.tv/private/100081/audio_20261223151857438_0.mp3', referenceUserFileId: null };
+      }
+      return jsonResponse({ success: true, data: { status: 'completed', resultUrls: [{ url: 'https://cdn.test/private/100081/audio_20261223151857438_0.mp3', s3Info: { r2_object_key: 'private/100081/audio_20261223151857438_0.mp3', file_type: 'audio/mpeg' }, mediaInfo: { duration: 6 } }] } });
+    }
+    if (target.includes('/api/v1/user-files?limit=100&file_type=audio')) return jsonResponse({ success: true, data: [{ id: 802, r2_object_key: 'private/100081/audio_20261223151857438_0.mp3' }] });
+    if (target.includes('/api/v1/user-files?limit=50')) return jsonResponse({ success: true, data: [] });
+    if (target.includes('/api/v1/story-assets/asset-1/variants')) { variantsRequested += 1; return jsonResponse({ success: true, data: { items: variants } }); }
+    if (target.endsWith('/api/v1/story-assets/asset-1') && method === 'GET') return jsonResponse({ success: true, data: currentAsset });
+    if (target.endsWith('/api/v1/story-assets/asset-1') && method === 'PUT') {
+      const body = JSON.parse(String(options.body || '{}'));
+      puts.push(body);
+      currentAsset = { ...currentAsset, referenceImageUrl: body.referenceImageUrl, referenceUserFileId: body.referenceUserFileId, metadata: body.metadata ?? currentAsset.metadata };
+      return jsonResponse({ success: true, data: currentAsset });
+    }
+    if (target.endsWith('/api/v1/story-assets/asset-1/voice-binding')) return jsonResponse({ success: true });
+    return jsonResponse({ success: false, message: 'unexpected ' + method + ' ' + target }, 500);
+  };
+  try {
+    const tools = [{ id: 'tool-audio', serviceId: 'svc-audio', tags: ['t2a'], modelName: 'seed-audio-1.0', slug: 'seed-audio-1.0' }];
+    const result = await generateAssetVoice({
+      base: 'https://api.test', token: 't', asset: { ...currentAsset }, projectId: 'proj-1',
+      metadata: { defaultVoiceModel: 'seed-audio-1.0' }, tools, sampleText: '你好，我是棍夫。', intervalMs: 1, maxRounds: 1,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.mainImageRestored, true);
+    assert.ok(variantsRequested >= 1, '主图为空时应尝试从造型图兜底');
+    assert.equal(puts.length, 1);
+    assert.equal(puts[0].referenceImageUrl, 'private/100081/image_style.png');
+    assert.equal(puts[0].referenceUserFileId, 63247);
+    assert.equal(currentAsset.referenceImageUrl, 'private/100081/image_style.png');
+    assert.equal(currentAsset.referenceUserFileId, 63247);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
