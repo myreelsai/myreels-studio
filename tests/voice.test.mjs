@@ -11,6 +11,7 @@ import {
   charactersInShots,
   voiceGate,
   planShotVoice,
+  stripAutoVoiceReferenceInstructions,
   voiceTraitsOf,
   acceptLanguage,
   voicePreviewPath,
@@ -177,15 +178,64 @@ test('short-name attribution picks the character whose name is closest, not the 
   assert.deepEqual(speakers.map((speaker) => speaker.character.name), ['杀婆子']);
 });
 
+test('WebUI reference-tag speakers like 「(@变体 | 角色) 说：{台词}」 are recognized for voice injection', () => {
+  const assets = [
+    {
+      id: 'c-linxia',
+      assetType: 'character',
+      name: '林夏',
+      displayName: '林夏',
+      attributes: { voice: 'https://gen.myreels.ai/public/wiki/10001248/files/assets/linxia.mp3', voiceName: '林夏音色' },
+    },
+  ];
+  const prompt =
+    '【整体设定】\n- 角色：(@深灰外套白内搭日常造型 | 林夏) 为 林夏 作为角色参考图\n' +
+    '【分镜时序】\n镜头1（0—5秒｜(@深灰外套白内搭日常造型 | 林夏) 说：{你怎么回来了？}';
+  const searchable = assets.map((asset) => ({
+    assetId: asset.id,
+    name: asset.name,
+    assetName: asset.name,
+    asset,
+  }));
+  const speakers = parseShotSpeakers(prompt, searchable);
+  assert.deepEqual(speakers.map((speaker) => speaker.character.name), ['林夏']);
+  const plan = planShotVoice({ prompt }, { assets, schema: H3_SCHEMA, prompt });
+  assert.deepEqual(plan.audios, ['https://gen.myreels.ai/public/wiki/10001248/files/assets/linxia.mp3']);
+  assert.equal(plan.promptBlock, '音频参考：林夏的台词配音使用<<<audio1>>>中的音色。');
+});
+
 test('shot voice plan injects bound audio urls, caps them and reports unbound speakers', () => {
   const plan = planShotVoice(
     { prompt: SHOT_PROMPT, durationSeconds: 15 },
     { assets: characters(), schema: H3_SCHEMA, prompt: SHOT_PROMPT },
   );
   assert.deepEqual(plan.audios, ['https://cdn/voice/xumu.mp3']);
-  assert.match(plan.promptBlock, /【音色参考】音频1=徐牧/);
+  assert.equal(plan.promptBlock, '音频参考：徐牧的台词配音使用<<<audio1>>>中的音色。');
   assert.deepEqual(plan.facts.unbound, ['杀婆子']);
   assert.equal(plan.facts.promptSkipped, false);
+});
+
+test('multiple bound voices map each speaking character to its own <<<audioN>>> token (WebUI format)', () => {
+  const assets = characters().map((asset) => ({
+    ...asset,
+    attributes: { ...asset.attributes, voice: `https://cdn/voice/${asset.id}.mp3`, voiceName: `${asset.name}音色` },
+  }));
+  const plan = planShotVoice({ prompt: SHOT_PROMPT }, { assets, schema: H3_SCHEMA, prompt: SHOT_PROMPT });
+  assert.deepEqual(plan.audios, ['https://cdn/voice/c-shapo.mp3', 'https://cdn/voice/c-xumu.mp3']);
+  assert.equal(
+    plan.promptBlock,
+    '音频参考：杀婆子的台词配音使用<<<audio1>>>中的音色。 音频参考：徐牧的台词配音使用<<<audio2>>>中的音色。',
+  );
+  assert.deepEqual(plan.facts.speakers, ['杀婆子', '徐牧']);
+});
+
+test('voice instruction names the character by asset name (WebUI characterName source)', () => {
+  const assets = [
+    { id: 'c-mu', assetType: 'character', name: '徐牧', displayName: '牧哥儿', attributes: { voice: 'https://cdn/voice/xumu.mp3' } },
+  ];
+  const prompt = '牧哥儿（低声）：{走吧。}';
+  const plan = planShotVoice({ prompt }, { assets, schema: H3_SCHEMA, prompt });
+  assert.equal(plan.promptBlock, '音频参考：徐牧的台词配音使用<<<audio1>>>中的音色。');
 });
 
 test('shot voice plan caps audios at schema maxFiles and reports the overflow', () => {
@@ -198,13 +248,16 @@ test('shot voice plan caps audios at schema maxFiles and reports the overflow', 
     { assets, schema: { ...H3_SCHEMA, audios: { maxFiles: 1 } }, prompt: SHOT_PROMPT },
   );
   assert.equal(plan.audios.length, 1);
-  assert.equal(plan.facts.capped.length, 1);
+  assert.deepEqual(plan.facts.capped, ['徐牧']);
+  assert.equal(plan.promptBlock, '音频参考：杀婆子的台词配音使用<<<audio1>>>中的音色。');
+  assert.doesNotMatch(plan.promptBlock, /<<<audio2>>>/);
 });
 
 test('shot voice plan drops the text block when the model prompt limit is tight', () => {
   const tight = { ...H3_SCHEMA, prompt: { type: 'string', maxLength: SHOT_PROMPT.length + 10 } };
   const plan = planShotVoice({ prompt: SHOT_PROMPT }, { assets: characters(), schema: tight, prompt: SHOT_PROMPT });
   assert.equal(plan.promptBlock, '');
+  assert.deepEqual(plan.audios, ['https://cdn/voice/xumu.mp3'], '提示词放不下音色指令时，音频参数仍然照常注入');
   assert.equal(plan.facts.promptSkipped, true);
   assert.ok(plan.facts.overflow > 0);
 });
@@ -223,19 +276,21 @@ test('description-mode voice becomes a text hint instead of an audio reference',
 });
 
 test('video payload injects audios and keeps reference images off the first/last-frame fields', () => {
+  const voiceBlock =
+    '音频参考：徐牧的台词配音使用<<<audio1>>>中的音色。 音频参考：杀婆子的台词配音使用<<<audio2>>>中的音色。';
   const item = buildShotVideoItemFromParts(
     { id: 'shot-1' },
     '编译后的提示词',
     ['https://cdn/img/a.png', 'https://cdn/img/b.png'],
     { defaultAspect: '9:16', videoSchema: H3_SCHEMA },
     15,
-    { audios: ['https://cdn/voice/xumu.mp3', 'https://cdn/voice/xumu.mp3', 'https://cdn/voice/shapo.mp3'], promptBlock: '【音色参考】音频1=徐牧；音频2=杀婆子' },
+    { audios: ['https://cdn/voice/xumu.mp3', 'https://cdn/voice/shapo.mp3'], promptBlock: voiceBlock },
   );
   assert.deepEqual(item.userInput.images, ['https://cdn/img/a.png', 'https://cdn/img/b.png']);
   assert.equal(item.userInput.image1, undefined, '参考图与首尾帧互斥，不应同时下发');
   assert.equal(item.userInput.image2, undefined);
   assert.deepEqual(item.userInput.audios, ['https://cdn/voice/xumu.mp3', 'https://cdn/voice/shapo.mp3']);
-  assert.match(item.userInput.prompt, /【音色参考】/);
+  assert.equal(item.userInput.prompt, `${voiceBlock}\n编译后的提示词`);
   assert.equal(item.finalParameters.targetType, 'shot_video');
 });
 
@@ -306,16 +361,27 @@ test('voice gate ignores characters that never appear in the shots', () => {
   assert.ok(gate.unboundAll.includes('未出场角色'), '仍然回报项目里其它未绑定角色');
 });
 
-test('shared reference audio is merged into one audio slot', () => {
+test('characters sharing one voice file keep separate audio slots and tokens (WebUI alignment)', () => {
   const shared = 'https://cdn/voice/shared.mp3';
   const assets = characters().map((asset) => ({
     ...asset,
     attributes: { ...asset.attributes, voice: shared, voiceName: '共用音色' },
   }));
   const plan = planShotVoice({ prompt: SHOT_PROMPT }, { assets, schema: H3_SCHEMA, prompt: SHOT_PROMPT });
-  assert.deepEqual(plan.audios, [shared]);
-  assert.match(plan.promptBlock, /音频1=杀婆子、徐牧/);
-  assert.doesNotMatch(plan.promptBlock, /音频1=[^；]*音频1=/);
+  const block =
+    '音频参考：杀婆子的台词配音使用<<<audio1>>>中的音色。 音频参考：徐牧的台词配音使用<<<audio2>>>中的音色。';
+  assert.deepEqual(plan.audios, [shared, shared], '同音色文件也不按值去重，保持角色↔audio 下标一一对应');
+  assert.equal(plan.promptBlock, block);
+  const item = buildShotVideoItemFromParts(
+    { id: 'shot-shared' },
+    '提示词',
+    [],
+    { defaultAspect: '9:16', videoSchema: H3_SCHEMA },
+    15,
+    plan,
+  );
+  assert.deepEqual(item.userInput.audios, [shared, shared]);
+  assert.equal(item.userInput.prompt, `${block}\n提示词`);
 });
 
 test('audio url never leaks into the text hint when the model cannot take audio', () => {
@@ -469,19 +535,87 @@ test('user-uploaded voices use a freshly signed url instead of leaking the file 
   const signed = new Map([['c-upload', 'https://signed.example/voice.mp3']]);
   const withSign = planShotVoice({ prompt: '徐牧（低声）：{走吧。}' }, { assets, schema: H3_SCHEMA, prompt: '徐牧（低声）：{走吧。}', voiceUrls: signed });
   assert.deepEqual(withSign.audios, ['https://signed.example/voice.mp3']);
+
+  const badSign = new Map([['c-upload', '/relative/voice.mp3']]);
+  const withBadSign = planShotVoice({ prompt: '徐牧（低声）：{走吧。}' }, { assets, schema: H3_SCHEMA, prompt: '徐牧（低声）：{走吧。}', voiceUrls: badSign });
+  assert.deepEqual(withBadSign.audios, [], '非 http(s) 地址不能占 audio 槽位，否则 token 与 audios 下标会错位');
+  assert.doesNotMatch(withBadSign.promptBlock, /<<<audio\d+>>>/);
 });
 
-test('voice block is inserted before the negative prompt section', () => {
+test('voice block is prepended at the top of the prompt (WebUI submission format)', () => {
+  const block = '音频参考：徐牧的台词配音使用<<<audio1>>>中的音色。';
   const item = buildShotVideoItemFromParts(
     { id: 'shot-9' },
     '【分镜时序】\n徐牧开口：{走吧。}\n【负面提示词】\n不出字幕、不换脸',
     [],
     { defaultAspect: '9:16', videoSchema: H3_SCHEMA },
     5,
-    { audios: [], promptBlock: '【音色参考】音频1=徐牧' },
+    { audios: [], promptBlock: block },
   );
   const prompt = String(item.userInput.prompt);
-  assert.ok(prompt.indexOf('【音色参考】') < prompt.indexOf('【负面提示词】'), '音色行必须在负面提示词之前');
+  assert.ok(prompt.startsWith(`${block}\n`), '音色指令必须在提示词最前面（与 WebUI 提交版一致）');
+  assert.ok(prompt.indexOf(block) < prompt.indexOf('【分镜时序】'));
+  assert.ok(prompt.endsWith('【负面提示词】\n不出字幕、不换脸'), '负面提示词仍留在正文末尾');
+});
+
+test('voice instruction follows the first-frame preface line (matches WebUI HappyWan submission example)', () => {
+  const body =
+    '首帧使用【<<<image1>>>】的画面，后续画面从该首帧开始延续运动\n' +
+    '【整体设定】\n' +
+    '- 角色：【<<<image2>>>】 为 林夏 作为角色参考图\n' +
+    '【分镜时序】\n' +
+    '林夏：{你怎么回来了？}';
+  const assets = [
+    {
+      id: 'c-linxia',
+      assetType: 'character',
+      name: '林夏',
+      displayName: '林夏',
+      attributes: { voice: 'https://gen.myreels.ai/public/wiki/10001248/files/assets/voice.mp3', voiceName: '林夏音色' },
+    },
+  ];
+  const schema = {
+    prompt: { type: 'string', maxLength: 25000 },
+    images: { type: 'images', maxFiles: 50 },
+    audios: { type: 'audios', maxFiles: 10 },
+    sound: { type: 'select', default: true },
+    resolution: { type: 'select', default: '480P' },
+    aspect_ratio: { type: 'select', default: '16:9' },
+  };
+  const plan = planShotVoice({ prompt: body }, { assets, schema, prompt: body });
+  assert.equal(plan.promptBlock, '音频参考：林夏的台词配音使用<<<audio1>>>中的音色。');
+  assert.deepEqual(plan.audios, ['https://gen.myreels.ai/public/wiki/10001248/files/assets/voice.mp3']);
+  const item = buildShotVideoItemFromParts(
+    { id: 'shot-linxia' },
+    body,
+    ['https://cdn/first-frame.png', 'https://cdn/linxia.png'],
+    { defaultAspect: '16:9', videoSchema: schema },
+    5,
+    plan,
+  );
+  assert.equal(
+    item.userInput.prompt,
+    '首帧使用【<<<image1>>>】的画面，后续画面从该首帧开始延续运动\n' +
+      '音频参考：林夏的台词配音使用<<<audio1>>>中的音色。\n' +
+      '【整体设定】\n' +
+      '- 角色：【<<<image2>>>】 为 林夏 作为角色参考图\n' +
+      '【分镜时序】\n' +
+      '林夏：{你怎么回来了？}',
+  );
+  assert.deepEqual(item.userInput.audios, ['https://gen.myreels.ai/public/wiki/10001248/files/assets/voice.mp3']);
+  assert.equal(item.userInput.sound, true);
+  assert.equal(item.userInput.resolution, '480P');
+  assert.equal(item.userInput.aspect_ratio, '16:9');
+  assert.equal(item.userInput.duration, 5);
+});
+
+test('stale auto voice instructions saved into a shot prompt are stripped before re-injecting (WebUI parity)', () => {
+  const stale = '音频参考：周丽娜的台词配音使用<<<audio1>>>中的音色。 音频参考：民警甲的台词配音使用<<<audio2>>>中的音色。\n【整体设定】画风：摄影写实。';
+  assert.equal(stripAutoVoiceReferenceInstructions(stale), '【整体设定】画风：摄影写实。');
+  const legacy = '【周丽娜】声音参考<<<audio1>>>，口型与<<<audio1>>>同步\n角色走到警车旁。';
+  assert.equal(stripAutoVoiceReferenceInstructions(legacy), '角色走到警车旁。');
+  const plain = '【分镜时序】\n徐牧：{走吧。}';
+  assert.equal(stripAutoVoiceReferenceInstructions(plain), plain, '没有旧自动指令的提示词原样保留（不做 trim/改写）');
 });
 
 test('webui uploaded voice (story-user-file:id) resolves to an audio file reference', () => {
