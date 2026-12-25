@@ -24,3 +24,8 @@ test('支持按工具 ID、slug、modelName 解析图片模型', () => {
 test('显式 imageModelSlug 优先', () => {
   assert.equal(findImageTool(tools, { defaultImageModel: '11111111-2222-4333-8444-555555555555' }, 'pr-66666666')?.slug, 'pr-66666666');
 });
+
+test('显式模型名也优先于项目默认值，未知模型返回 null', () => {
+  assert.equal(findImageTool(tools, { defaultImageModel: '11111111-2222-4333-8444-555555555555' }, 'Model B')?.slug, 'pr-66666666');
+  assert.equal(findImageTool(tools, {}, '不存在的模型'), null);
+});

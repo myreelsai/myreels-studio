@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   PLACEMENT_DEFAULTS, normalizeViewportSize, resolveViewport, describeViewport,
   elementAabb, occupiedRectsOf, findNearestFreePosition, placeNewElement,
-  parsePlacement, validatePlacementParam, withPlacementHints,
+  parsePlacement, validatePlacementParam, withPlacementHints, withDefaultAnchorSpacing,
 } from '../lib/canvas/core/placement.js';
 import { CODES } from '../lib/canvas/core/errors.js';
 
@@ -446,4 +446,31 @@ test('withPlacementHints: 实时光标/选中提示仅在默认摆放时生效�
   assert.deepEqual(withPlacementHints({ params: { placement: explicitPlacement }, hints: { cursor: { x: 1, y: 1 } }, elements }).placement, explicitPlacement);
   assert.deepEqual(withPlacementHints({ params: { x: 5, y: 6 }, hints: { cursor: { x: 1, y: 1 } }, elements }, ).x, 5);
   assert.deepEqual(withPlacementHints({ params: {}, hints: null, elements }), {});
+});
+
+test('withDefaultAnchorSpacing: upload/add 锚定新节点默认留出连线级间距，显式 spacing/x,y/非锚定模式不改', () => {
+  const anchor = { id: 'video_a', type: 'video', position: { x: 0, y: 0 }, size: { width: 540, height: 960 }, zIndex: 1 };
+  const elements = [anchor];
+  const newSize = { width: 540, height: 960 };
+  // 默认 content-anchor：以前 20px 会紧贴源节点；现在按源节点宽度留 300px
+  const spaced = withDefaultAnchorSpacing(elements, {}, newSize);
+  assert.equal(spaced.placement.mode, 'content-anchor');
+  assert.equal(spaced.placement.spacing, 300);
+  const placed = placeNewElement({ doc: {}, elements, size: newSize, params: spaced, config: CFG });
+  assert.equal(placed.info.spacing, 300);
+  assert.deepEqual(placed.position, { x: 840, y: 0 });
+
+  // 显式 spacing / x,y / nearest-free / 零尺寸（connector）保持原样
+  const explicitSpacing = { placement: { mode: 'content-anchor', spacing: 20 } };
+  assert.deepEqual(withDefaultAnchorSpacing(elements, explicitSpacing, newSize), explicitSpacing);
+  const explicitXY = { x: 10, placement: {} };
+  assert.deepEqual(withDefaultAnchorSpacing(elements, explicitXY, newSize), explicitXY);
+  const nearest = { placement: { mode: 'nearest-free', center: { x: 10, y: 10 } } };
+  assert.deepEqual(withDefaultAnchorSpacing(elements, nearest, newSize), nearest);
+  assert.deepEqual(withDefaultAnchorSpacing(elements, {}, { width: 0, height: 0 }), {});
+
+  // 靠近选中元素（near-element）且未显式 spacing 时也补齐
+  const near = withDefaultAnchorSpacing(elements, { placement: { mode: 'near-element', elementId: 'video_a', side: 'right' } }, newSize);
+  assert.equal(near.placement.spacing, 300);
+  assert.equal(near.placement.elementId, 'video_a');
 });

@@ -6,7 +6,7 @@ import {
 import {
   buildSnapshot, pickResultFile, buildImageVersionPatch, buildGenericResultPatch,
   isSubtitleResultFile, subtitleFormatFromResultFile, subtitleFileNameFromResultFile, buildSubtitleResultPatch, buildSubtitleResultElement, buildAudioSubtitleConnector,
-  normalizeGenerationModelInputs, buildGeneratorMediaState,
+  normalizeGenerationModelInputs, buildGeneratorMediaState, inferMediaSourceElementIds,
 } from '../lib/canvas/actions/generate.js';
 import { createTaskApi } from '../lib/canvas/client/task-api.js';
 import { createToolApi } from '../lib/canvas/client/tool-api.js';
@@ -370,6 +370,27 @@ test('task-api getTask: 详情接口失败时保留 external 里的错误与状�
   const t = await api.getTask('t-fallback');
   assert.equal(t.failed, true);
   assert.equal(t.error, 'quota');
+});
+
+test('task-api getTask: external 仍 processing/webhook pending，但详情已完成 → 采用详情结果、进度与费用', async () => {
+  const req = fakeRequest([
+    { ok: true, status: 200, json: { success: true, isCompleted: false, webhookStatus: 'pending', data: { status: 'processing', progress: 0, resultUrls: [] } } },
+    { ok: true, status: 200, json: { success: true, data: { id: 't-stale', status: 'completed', progress: 100, resultUrls: [{ url: 'https://vod.test/out.mp4' }], estimatedCost: 1.2913, actualCost: 1.2917 } } },
+    { ok: true, status: 200, json: { success: true, data: { fileArtifacts: [] } } },
+  ]);
+  const api = createTaskApi({ base: 'https://api.example', token: 'tok', request: req });
+  const t = await api.getTask('t-stale');
+  assert.equal(t.isCompleted, true);
+  assert.equal(t.failed, false);
+  assert.equal(t.status, 'completed');
+  assert.equal(t.progress, 100);
+  assert.equal(t.resultFiles.length, 1);
+  assert.equal(t.resultFiles[0].url, 'https://vod.test/out.mp4');
+  assert.equal(t.estimatedCost, 1.2913);
+  assert.equal(t.actualCost, 1.2917);
+  assert.ok(req.calls[0].url.endsWith('/api/v1/tasks/external/t-stale'));
+  assert.ok(req.calls[1].url.endsWith('/api/v1/tasks/t-stale'));
+  assert.ok(req.calls[2].url.endsWith('/api/v1/tasks/t-stale/files'));
 });
 
 // ---------------------------------------------------------------------------
@@ -818,7 +839,7 @@ test('R50 TTS 多结果：识别 SRT/VTT/ASS，构建字幕元素与音频→字
   const srt = '1\n00:00:00,000 --> 00:00:01,000\n你好\n';
   const sub = buildSubtitleResultElement({ id: 'subtitle_x', audioElement: audio, file: { fileName: 'test.srt', fileId: 69302, url: 'https://x/test.srt' }, text: srt, zIndex: 7 });
   assert.deepEqual(sub, {
-    id: 'subtitle_x', type: 'subtitle', position: { x: 468, y: 200 }, size: { width: 1200, height: 800 }, rotation: 0, zIndex: 7,
+    id: 'subtitle_x', type: 'subtitle', position: { x: 720, y: 200 }, size: { width: 1200, height: 800 }, rotation: 0, zIndex: 7,
     subtitleContent: srt, subtitleFormat: 'srt', fileName: 'test.srt', fileId: 69302, src: 'https://x/test.srt',
   });
   const conn = buildAudioSubtitleConnector({ id: 'connector_x', audioElementId: 'audio-target', subtitleElementId: 'subtitle_x' });
@@ -878,4 +899,44 @@ test('buildGeneratorMediaState: 按 WebUI generator 结构持久化 imageInputs/
   assert.equal(state.selectedImages.length, 1);
   assert.equal(state.selectedImages[0].mediaType, 'image');
   assert.equal(state.imageInputs.prompt, undefined);
+});
+
+test('720 全景：inputs.images 的签名 URL 匹配画布海报并优先最新副本，自动来源包含该海报', () => {
+  const tool = { userInputSchema: { images: { type: 'images' }, prompt: { type: 'string' } } };
+  const mediaPath = '/private/100081/image_20261223143716267_0.png';
+  const elements = [
+    { id: 'poster_old', type: 'image', zIndex: 6, fileId: 69039, fileName: '商品海报 16_9 · 内容锚定测试.png', src: `https://image.myreels.tv${mediaPath}`, size: { width: 640, height: 360 } },
+    { id: 'poster_new', type: 'image', zIndex: 12, fileId: 69039, fileName: '商品海报 16_9 · 内容锚定测试.png', src: `https://image.myreels.ai${mediaPath}`, size: { width: 640, height: 360 } },
+  ];
+  // 带签名 query 且跨 .tv/.ai 域名，仍视为同一媒体路径；同文件多副本取 zIndex 最高（最新）
+  const state = buildGeneratorMediaState(
+    tool,
+    { prompt: 'product scene panorama', images: [`https://image.myreels.tv${mediaPath}?token=eyJ.signed.token`] },
+    elements,
+  );
+  assert.equal(state.selectedImages.length, 1);
+  assert.equal(state.selectedImages[0].sourceElementId, 'poster_new');
+  assert.equal(state.selectedImages[0].fileId, 69039);
+  assert.deepEqual(inferMediaSourceElementIds(state), ['poster_new']);
+
+  // 外部 URL 匹配不到画布元素时不臆造连线来源
+  const externalState = buildGeneratorMediaState(tool, { prompt: 'x', images: ['https://cdn.example.com/other.png'] }, elements);
+  assert.equal(externalState.selectedImages[0].sourceElementId, undefined);
+  assert.deepEqual(inferMediaSourceElementIds(externalState), []);
+
+  // 非 MyReels 域名不剥离 query：同路径不同版本参数不能被误认成同一素材；完全一致仍可匹配
+  const extElements = [
+    { id: 'ext_v1', type: 'image', zIndex: 1, src: 'https://cdn.example.com/poster.png?variant=1', size: { width: 512, height: 512 } },
+  ];
+  const extExact = buildGeneratorMediaState(tool, { prompt: 'x', images: ['https://cdn.example.com/poster.png?variant=1'] }, extElements);
+  assert.equal(extExact.selectedImages[0].sourceElementId, 'ext_v1');
+  const extOtherVariant = buildGeneratorMediaState(tool, { prompt: 'x', images: ['https://cdn.example.com/poster.png?variant=2'] }, extElements);
+  assert.equal(extOtherVariant.selectedImages[0].sourceElementId, undefined);
+
+  // 仅媒体 CDN 域名剥离签名 query；api.* 这类接口地址的 query 仍有语义，不能被当成同一素材
+  const apiElements = [
+    { id: 'api_img_1', type: 'image', zIndex: 1, src: 'https://api.myreels.tv/download?id=1', size: { width: 512, height: 512 } },
+  ];
+  assert.equal(buildGeneratorMediaState(tool, { prompt: 'x', images: ['https://api.myreels.tv/download?id=1'] }, apiElements).selectedImages[0].sourceElementId, 'api_img_1');
+  assert.equal(buildGeneratorMediaState(tool, { prompt: 'x', images: ['https://api.myreels.tv/download?id=2'] }, apiElements).selectedImages[0].sourceElementId, undefined);
 });

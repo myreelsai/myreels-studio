@@ -119,6 +119,9 @@ test('executeRestWrite: writeEnabled=true 时 PUT、备份、审计、返回 del
     assert.equal(res.delivery, 'rest');
     assert.equal(res.live, false);
     assert.equal(res.flushed, false);
+    assert.equal(res.wsConnected, false);
+    assert.equal(res.webClientsOnline, 0);
+    assert.match(res.wsWarning, /REST/);
     assert.ok(res.backup && existsSync(res.backup));
     assert.ok(existsSync(join(root, '7', 'backups')));
     assert.ok(existsSync(join(root, '7', 'logs')));
