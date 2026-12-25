@@ -78,3 +78,12 @@ test('normalizeActionArgs: 默认 schema、params 不被修改、顶层公共字
   assert.equal(normalizeActionArgs({ action: 'read', canvasId: 12.9 }).canvasId, 12);
   assert.equal(normalizeActionArgs({ action: 'read', canvasId: 'abc' }).canvasId, 0);
 });
+
+test('host index: 画布工具注册必须接入 run 归属校验与 Agent 上下文 hooks', () => {
+  const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8');
+  assert.match(src, /import\s*\{\s*createCanvasHostHooks\s*\}\s*from\s*'\.\/canvas-host-hooks\.js'/);
+  assert.match(src, /createCanvasHostHooks\(\{\s*readRunState,\s*authStatus,\s*localRunVisible,\s*toolExecutionStorage,\s*pluginTaskTitle\s*\}\)/);
+  const m = src.match(/registerCanvas\(\{([\s\S]*?)\}\);/);
+  assert.ok(m, 'registerCanvas call not found');
+  assert.match(m[1], /hooks:\s*createCanvasHostHooks/);
+});
