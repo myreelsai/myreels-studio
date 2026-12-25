@@ -6,10 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { copyCanvas, deleteCanvas } from '../lib/canvas/actions/canvas-admin.js';
 import { shareCanvas } from '../lib/canvas/actions/share.js';
-import { run, applyResult } from '../lib/canvas/actions/generate.js';
+import { run, applyResult, runStatus, connectorResultSpacing } from '../lib/canvas/actions/generate.js';
+import { createCanvasJobWatcher } from '../lib/canvas/runtime/job-watcher.js';
 import { createSubject, buildSubjectSourceConnector } from '../lib/canvas/actions/subject.js';
 import { archiveFolderTargetWarning } from '../lib/canvas/actions/archive.js';
 import { videoStory } from '../lib/canvas/actions/video-story.js';
+import { tools as listToolsAction } from '../lib/canvas/actions/read.js';
+import { getAction, listActions } from '../lib/canvas/registry.js';
 import { writeJob, readJob } from '../lib/canvas/store/job-store.js';
 
 function json(res, status, body) {
@@ -237,15 +240,33 @@ async function startMock() {
       return json(res, 200, { success: true, data: { status: 'completed', resultUrls: [{ url: 'https://cdn.test/enhanced.mp4', fileName: 'enhanced.mp4', fileId: 7001 }] } });
     }
     if (req.method === 'GET' && path === '/tasks/task-video-1/files') return json(res, 200, { success: true, data: { fileArtifacts: [] } });
+    if (req.method === 'GET' && path === '/tasks/external/task-stale-video') {
+      return json(res, 200, { success: true, isCompleted: false, webhookStatus: 'pending', data: { status: 'processing', progress: 0, resultUrls: [] } });
+    }
+    if (req.method === 'GET' && path === '/tasks/task-stale-video') {
+      return json(res, 200, { success: true, data: { id: 'task-stale-video', status: 'completed', progress: 100, resultUrls: [{ url: 'https://cdn.test/auto-applied.mp4', fileId: 7777 }], estimatedCost: 1.2, actualCost: 1.23 } });
+    }
+    if (req.method === 'GET' && path === '/tasks/task-stale-video/files') return json(res, 200, { success: true, data: { fileArtifacts: [] } });
+    if (req.method === 'GET' && path === '/tasks/external/task-auto-fail') {
+      return json(res, 200, { success: true, isCompleted: false, webhookStatus: 'pending', data: { status: 'processing', progress: 0, resultUrls: [] } });
+    }
+    if (req.method === 'GET' && path === '/tasks/task-auto-fail') {
+      return json(res, 200, { success: true, data: { id: 'task-auto-fail', status: 'failed', progress: 50, errorMessage: 'upstream boom', errorCode: 'E_UP', estimatedCost: 1, actualCost: 0 } });
+    }
     return json(res, 404, { success: false, message: `unmocked ${req.method} ${path}` });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { state, base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-function makeCtx(mock, root) {
+function makeCtx(mock, root, configOverride = {}) {
   const deps = {
-    getConfig: () => ({ requestTimeoutMs: 5000, realtimeEnabled: false, writeEnabled: true, lockRetries: 1 }),
+    getConfig: () => ({
+      requestTimeoutMs: 5000, realtimeEnabled: false, writeEnabled: true, lockRetries: 1,
+      // Existing integration tests exercise the preserved video-story implementation; production
+      // default is false (feature disabled for users). Disabled-surface tests override this.
+      videoStoryFeaturesEnabled: true, ...configOverride,
+    }),
     getApiBase: () => mock.base, getPublicApiKey: () => 'test-key', getAuthToken: async () => 'test-token',
     getCanvasRoot: () => root, getAuthStatus: () => ({ ownerKey: 'owner-1' }), readRunContext: () => null,
     now: () => new Date().toISOString(), assertRunVisible: () => true, withAgentContext: (e, fn) => fn(), logger: () => {},
@@ -356,6 +377,9 @@ test('R68 集成：run 自动参考+数量预览绑定正确且未确认不写�
     assert.equal(previewErr.extra.inputBindings.find((b) => b.field === 'images').elementId, 'image_a');
     assert.equal(previewErr.extra.batch.requestedCount, 2);
     assert.equal(previewErr.extra.estimatedCost, 4);
+    assert.equal(previewErr.extra.wsConnected, false);
+    assert.equal(previewErr.extra.webClientsOnline, 0);
+    assert.match(previewErr.extra.wsWarning, /REST/);
     assert.equal(mock.state.requests.some((r) => r.method === 'POST' && r.path === '/api/v1/tasks'), false);
     assert.equal(mock.state.requests.some((r) => r.method === 'PUT' && r.path === '/api/v1/canvas/projects'), false);
 
@@ -380,6 +404,14 @@ test('R68 集成：run 自动参考+数量预览绑定正确且未确认不写�
     assert.equal(primary.isProcessing, false);
     const job = readJob(root, 102, submitId);
     assert.equal(job.state, 'applied'); assert.equal(job.result.batch.batchCount, 3);
+    // 批量新增候选节点也属于结果节点：旧 job 没有 sourceElementIds 时回退到 job.elementId（原目标节点）连线。
+    const extraIds = candidates.filter((e) => e.batchIndex > 0).map((e) => e.id);
+    assert.equal(extraIds.length, 2);
+    const firstExtra = candidates.find((e) => e.batchIndex === 1);
+    assert.equal(firstExtra.position.x - (100 + 512), 300);
+    for (const extraId of extraIds) {
+      assert.equal(savedDoc.elements.filter((e) => e.type === 'connector' && e.startElementId === 'image_target' && e.endElementId === extraId).length, 1);
+    }
   } finally {
     await mock.close(); rmSync(root, { recursive: true, force: true });
   }
@@ -419,6 +451,76 @@ test('R68 集成：run 确认提交时把自动参考与 count 写入任务 user
     assert.equal(element.taskId, 'task-run-1');
     assert.equal(element.generator.inputs.n, 3);
     assert.equal(element.generator.inputs.first_frame, 'https://cdn.test/ref-b.png');
+    // 通用连线：新节点自动从本次使用的 refs 原始元素（image_a + image_b）连线，而不是按工具/输出类型硬编码。
+    const genericConnectors = saved.elements.filter((e) => e.type === 'connector' && e.endElementId === submitted.elementId);
+    assert.equal(genericConnectors.length, 2);
+    assert.deepEqual(genericConnectors.map((e) => e.startElementId).sort(), ['image_a', 'image_b']);
+    assert.equal(submitted.connectors.length, 2);
+    assert.deepEqual(job.sourceElementIds.sort(), ['image_a', 'image_b']);
+    assert.equal(job.createdElement, true);
+  } finally {
+    await mock.close(); rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('R68 集成：720 类 inputs.images 签名 URL 自动匹配画布最新副本→连线+近源摆放，显式 refs/connectSources 优先', async () => {
+  const mock = await startMock();
+  const root = mkdtempSync(join(tmpdir(), 'canvas-r68-media-link-'));
+  try {
+    const mediaPath = '/private/100081/image_poster_720.png';
+    const signedUrl = `https://image.myreels.tv${mediaPath}?token=eyJ.signed.token`;
+    const posterOld = {
+      id: 'poster_old', type: 'image', position: { x: 0, y: 0 }, size: { width: 640, height: 360 }, zIndex: 6,
+      fileId: 69039, fileName: '商品海报 16_9 · 内容锚定测试.png', src: `https://image.myreels.tv${mediaPath}`,
+    };
+    const posterNew = {
+      id: 'poster_new', type: 'image', position: { x: 1000, y: 0 }, size: { width: 640, height: 360 }, zIndex: 12,
+      fileId: 69039, fileName: '商品海报 16_9 · 内容锚定测试.png', src: `https://image.myreels.ai${mediaPath}`,
+    };
+    const doc = { version: 1, elements: [posterOld, posterNew], canvasName: '全景连线画布' };
+    mock.state.projects.set(108, { id: 108, name: '全景连线画布', canvas_data: clone(doc), content_revision: 5, contentRevision: 5 });
+    mock.state.bindings.push({ id: 1, canvas_project_id: 108, canvas_project_group_id: 5 });
+    const ctx = makeCtx(mock, root);
+
+    // 1) 不传 refs，仅像 720 全景那样把签名参考图 URL 放进 inputs.images
+    const first = await run(ctx({
+      canvasId: 108, toolId: 'mock-tool', inputs: { prompt: '清晨户外产品 360 全景', images: [signedUrl] }, confirm: true,
+    }));
+    assert.ok(first.taskId);
+    assert.equal(first.placement.mode, 'near-element');
+    assert.equal(first.placement.anchor.elementId, 'poster_new');
+    assert.equal(first.placement.spacing, 320); // max(300, 640*0.5)
+    let saved = mock.state.projects.get(108).canvas_data;
+    const firstNode = saved.elements.find((e) => e.id === first.elementId);
+    assert.equal(firstNode.position.x - (posterNew.position.x + posterNew.size.width), 320);
+    assert.equal(firstNode.generator.sourceElementId, 'poster_new');
+    let conns = saved.elements.filter((e) => e.type === 'connector' && e.endElementId === first.elementId);
+    assert.equal(conns.length, 1);
+    assert.equal(conns[0].startElementId, 'poster_new'); // 同文件多副本只连最新的那张
+    let job = readJob(root, 108, first.submitId);
+    assert.equal(job.sourceElementId, 'poster_new');
+    assert.deepEqual(job.sourceElementIds, ['poster_new']);
+
+    // 2) 显式 refs 指定旧副本：以调用方选择为准，不额外推断新副本造成双连线
+    const second = await run(ctx({
+      canvasId: 108, toolId: 'mock-tool', refs: ['poster_old'], inputs: { prompt: '第二张全景' }, confirm: true,
+    }));
+    saved = mock.state.projects.get(108).canvas_data;
+    conns = saved.elements.filter((e) => e.type === 'connector' && e.endElementId === second.elementId);
+    assert.equal(conns.length, 1);
+    assert.equal(conns[0].startElementId, 'poster_old');
+    job = readJob(root, 108, second.submitId);
+    assert.deepEqual(job.sourceElementIds, ['poster_old']);
+
+    // 3) 显式 connectSources:[] 关闭自动推断连线
+    const third = await run(ctx({
+      canvasId: 108, toolId: 'mock-tool', inputs: { prompt: '第三张全景', images: [signedUrl] }, connectSources: [], confirm: true,
+    }));
+    saved = mock.state.projects.get(108).canvas_data;
+    conns = saved.elements.filter((e) => e.type === 'connector' && e.endElementId === third.elementId);
+    assert.equal(conns.length, 0);
+    job = readJob(root, 108, third.submitId);
+    assert.deepEqual(job.sourceElementIds, []);
   } finally {
     await mock.close(); rmSync(root, { recursive: true, force: true });
   }
@@ -449,6 +551,8 @@ test('R68 集成：create_subject 自动从源图片到主体节点建立引用�
     assert.equal(connector.startElementId, 'image_a');
     assert.equal(connector.endElementId, created.elementId);
     assert.equal(connector.connectorType, 'curved-arrow');
+    const subjectEl = saved.elements.find((e) => e.id === created.elementId);
+    assert.equal(subjectEl.position.x - (10 + 512), 300); // connector-friendly gap for subject nodes too
   } finally {
     await mock.close(); rmSync(root, { recursive: true, force: true });
   }
@@ -1006,6 +1110,8 @@ test('R81 集成：视频生成字幕模板创建 source→subtitle 连线；app
     let saved = mock.state.projects.get(112).canvas_data;
     const subEl = saved.elements.find((e) => e.id === submitted.elementId);
     assert.ok(subEl && subEl.type === 'subtitle');
+    assert.equal(submitted.placement.spacing, 300);
+    assert.equal(subEl.position.x - (0 + 540), 300);
     assert.equal(saved.elements.filter((e) => e.type === 'connector' && e.startElementId === 'video_src' && e.endElementId === submitted.elementId).length, 1);
     const applied = await applyResult(ctx({ submitId, canvasId: 112 }));
     assert.equal(applied.applied, true);
@@ -1020,6 +1126,368 @@ test('R81 集成：视频生成字幕模板创建 source→subtitle 连线；app
     assert.equal(reapplied.applied, true);
     saved = mock.state.projects.get(112).canvas_data;
     assert.equal(saved.elements.filter((e) => e.type === 'connector' && e.startElementId === 'video_src' && e.endElementId === submitted.elementId).length, 1);
+  } finally {
+    await mock.close(); rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('R83 通用连线：任意工具新建结果节点默认从使用的源元素/refs 连线；Agent 可用 connectSources 覆盖', async () => {
+  const mock = await startMock();
+  const root = mkdtempSync(join(tmpdir(), 'canvas-r83-generic-links-'));
+  try {
+    const doc = { version: 1, elements: [
+      { id: 'video_src', type: 'video', position: { x: 0, y: 0 }, size: { width: 640, height: 360 }, zIndex: 3, src: 'https://cdn.test/src.mp4', fileId: 5001, duration: 4 },
+      { id: 'image_src', type: 'image', position: { x: 0, y: 900 }, size: { width: 512, height: 512 }, zIndex: 4, src: 'https://cdn.test/ref.png', fileId: 5002 },
+    ], canvasName: '通用连线测试' };
+    mock.state.projects.set(113, { id: 113, name: '通用连线测试', canvas_data: clone(doc), content_revision: 1, contentRevision: 1 });
+    mock.state.bindings.push({ id: 1, canvas_project_id: 113, canvas_project_group_id: 5 });
+    const ctx = makeCtx(mock, root);
+    const base = { canvasId: 113, toolId: 'pr-7f28d374', elementId: 'video_src', inputs: { model: 'video-extract-audio' } };
+    // 1) 模板视频提取音频：输出 audio（并非字幕/故事板/视频复合），仍应自动从 video_src 连线
+    const p1 = await run(ctx(base)).catch((e) => e);
+    assert.equal(p1.code, 10);
+    assert.equal(p1.extra.outputType, 'audio');
+    assert.equal(p1.extra.estimatedCost, 11);
+    assert.equal(mock.state.requests.some((r) => r.method === 'POST' && r.path === '/api/v1/tasks'), false);
+    const s1 = await run(ctx({ ...base, submitId: p1.extra.submitId, confirm: true }));
+    assert.equal(s1.type, 'audio');
+    assert.equal(s1.created, true);
+    assert.equal(s1.connectors.length, 1);
+    assert.equal(s1.connectors[0].sourceElementId, 'video_src');
+    // 生成结果与源元素之间使用可视连线间距（WebUI 同规则：横向 max(300, 源宽*0.5)）
+    assert.equal(s1.placement.spacing, 320);
+    let saved = mock.state.projects.get(113).canvas_data;
+    assert.equal(saved.elements.filter((e) => e.type === 'connector' && e.startElementId === 'video_src' && e.endElementId === s1.elementId).length, 1);
+    const linkedAudioEl = saved.elements.find((e) => e.id === s1.elementId);
+    assert.equal(linkedAudioEl.position.x - (0 + 640), 320);
+    assert.deepEqual(connectorResultSpacing({ width: 540, height: 960 }, 'right'), 300);
+    assert.deepEqual(connectorResultSpacing({ width: 1920, height: 1080 }, 'right'), 960);
+    assert.deepEqual(connectorResultSpacing({ width: 540, height: 960 }, 'below'), 288);
+    const job1 = readJob(root, 113, s1.submitId);
+    assert.equal(job1.createdElement, true);
+    assert.equal(job1.connectSourcesExplicit, false);
+    assert.deepEqual(job1.sourceElementIds, ['video_src']);
+    // 2) Agent 决策不连线：connectSources=false（或 []），预览回显且提交后不生成任何指向新节点的连线
+    const p2 = await run(ctx({ ...base, connectSources: false })).catch((e) => e);
+    assert.equal(p2.code, 10);
+    assert.deepEqual(p2.extra.connectSources, []);
+    const s2 = await run(ctx({ ...base, connectSources: false, submitId: p2.extra.submitId, confirm: true }));
+    assert.equal(s2.connectors, undefined);
+    saved = mock.state.projects.get(113).canvas_data;
+    assert.equal(saved.elements.some((e) => e.type === 'connector' && e.endElementId === s2.elementId), false);
+    const job2 = readJob(root, 113, s2.submitId);
+    assert.equal(job2.connectSourcesExplicit, true);
+    assert.deepEqual(job2.sourceElementIds, []);
+    // 3) Agent 决定只连指定原始节点：源仍是 video_src，但只连 image_src
+    const p3 = await run(ctx({ ...base, connectSources: ['image_src'] })).catch((e) => e);
+    assert.equal(p3.code, 10);
+    assert.deepEqual(p3.extra.connectSources, ['image_src']);
+    const s3 = await run(ctx({ ...base, connectSources: ['image_src'], submitId: p3.extra.submitId, confirm: true }));
+    saved = mock.state.projects.get(113).canvas_data;
+    assert.deepEqual(saved.elements.filter((e) => e.type === 'connector' && e.endElementId === s3.elementId).map((e) => e.startElementId), ['image_src']);
+    const job3 = readJob(root, 113, s3.submitId);
+    assert.equal(job3.connectSourcesExplicit, true);
+    assert.deepEqual(job3.sourceElementIds, ['image_src']);
+    // 4) 决策参数校验在估价/确认前：不存在的源报 3，非法类型报 2
+    const missing = await run(ctx({ ...base, connectSources: ['missing_src'] })).catch((e) => e);
+    assert.equal(missing.code, 3);
+    const badType = await run(ctx({ ...base, connectSources: { bad: true } })).catch((e) => e);
+    assert.equal(badType.code, 2);
+  } finally {
+    await mock.close(); rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('R84 故事板 apply_result 也遵循 connectSources 决策：显式禁用不补线，显式自定义源只连指定源', async () => {
+  const mock = await startMock();
+  const root = mkdtempSync(join(tmpdir(), 'canvas-r84-story-links-'));
+  try {
+    const makeStory = (id, z) => ({
+      id, type: 'video-story', position: { x: 720, y: z * 1000 }, size: { width: 1280, height: 960 }, zIndex: z,
+      fileName: 'Video Analysis', isProcessing: true, processingType: 'ai-video-story-generation', taskId: 'task-story-1', sourceElementId: 'video_clip',
+      videoStory: { type: 'video-story', name: 'Video Analysis', rows: [], shotColumns: [], sourceVideoNodeId: 'video_clip' },
+    });
+    const doc = { version: 1, elements: [
+      { id: 'video_clip', type: 'video', position: { x: 0, y: 0 }, size: { width: 640, height: 360 }, zIndex: 1, src: 'https://cdn.test/clip.mp4' },
+      { id: 'image_ref', type: 'image', position: { x: 0, y: 600 }, size: { width: 512, height: 512 }, zIndex: 2, src: 'https://cdn.test/ref.png' },
+      makeStory('story_no_link', 3),
+      makeStory('story_custom_link', 4),
+    ], canvasName: '故事板连线决策' };
+    mock.state.projects.set(114, { id: 114, name: '故事板连线决策', canvas_data: clone(doc), content_revision: 1, contentRevision: 1 });
+    mock.state.bindings.push({ id: 1, canvas_project_id: 114, canvas_project_group_id: 5 });
+    const ctx = makeCtx(mock, root);
+    const jobBase = {
+      schemaVersion: 1, operatorKey: 'owner-1', canvasId: 114, type: 'video-story', taskType: 'video', toolId: 'pr-7133bb81', title: '视频解析',
+      state: 'running', taskId: 'task-story-1', sourceElementId: 'video_clip', storyMode: 'analyze', createdElement: true,
+      storyMeta: { defaultName: 'Video Analysis', outputLanguage: 'zh', sourceElementId: 'video_clip' },
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    };
+    writeJob(root, 114, { ...jobBase, submitId: 'sub-story-no-link', elementId: 'story_no_link', connectSourcesExplicit: true, sourceElementIds: [] });
+    writeJob(root, 114, { ...jobBase, submitId: 'sub-story-custom-link', elementId: 'story_custom_link', connectSourcesExplicit: true, sourceElementIds: ['image_ref'] });
+    const appliedNo = await applyResult(ctx({ submitId: 'sub-story-no-link', canvasId: 114 }));
+    assert.equal(appliedNo.applied, true);
+    let saved = mock.state.projects.get(114).canvas_data;
+    assert.equal(saved.elements.filter((e) => e.type === 'connector' && e.endElementId === 'story_no_link').length, 0);
+    const appliedCustom = await applyResult(ctx({ submitId: 'sub-story-custom-link', canvasId: 114 }));
+    assert.equal(appliedCustom.applied, true);
+    saved = mock.state.projects.get(114).canvas_data;
+    assert.deepEqual(saved.elements.filter((e) => e.type === 'connector' && e.endElementId === 'story_custom_link').map((e) => e.startElementId), ['image_ref']);
+    // 幂等：force 重放不会重复连线，也不会把被禁用的源视频连线补回来
+    await applyResult(ctx({ submitId: 'sub-story-no-link', canvasId: 114, force: true }));
+    await applyResult(ctx({ submitId: 'sub-story-custom-link', canvasId: 114, force: true }));
+    saved = mock.state.projects.get(114).canvas_data;
+    assert.equal(saved.elements.filter((e) => e.type === 'connector' && e.endElementId === 'story_no_link').length, 0);
+    assert.deepEqual(saved.elements.filter((e) => e.type === 'connector' && e.endElementId === 'story_custom_link').map((e) => e.startElementId), ['image_ref']);
+  } finally {
+    await mock.close(); rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('R90 集成：同一 submitId 并发 apply_result 串行化，只回写一次且不重复连线/版本', async () => {
+  const mock = await startMock();
+  const root = mkdtempSync(join(tmpdir(), 'canvas-r68-concurrent-apply-'));
+  try {
+    const doc = {
+      version: 1,
+      elements: [
+        { id: 'video_src', type: 'video', position: { x: 0, y: 0 }, size: { width: 360, height: 640 }, zIndex: 1, fileId: 5002, src: 'https://cdn.test/src.mp4' },
+        {
+          id: 'video_out', type: 'video', position: { x: 800, y: 0 }, size: { width: 360, height: 640 }, zIndex: 2,
+          fileName: 'source.mp4', isProcessing: true, processingType: 'ai-video-generation', processingTaskPhase: 'running',
+          taskId: 'task-video-1', generator: { kind: 'video', model: 'mock-tool', inputs: {} },
+        },
+      ],
+      canvasName: '并发回写画布',
+    };
+    mock.state.projects.set(115, { id: 115, name: '并发回写画布', canvas_data: clone(doc), content_revision: 5, contentRevision: 5 });
+    mock.state.bindings.push({ id: 1, canvas_project_id: 115, canvas_project_group_id: 5 });
+    const submitId = 'sub-concurrent-apply';
+    writeJob(root, 115, {
+      schemaVersion: 1, submitId, operatorKey: 'owner-1', canvasId: 115, elementId: 'video_out', type: 'video', taskType: 'video',
+      createdElement: true, sourceElementId: 'video_src', sourceElementIds: ['video_src'], toolId: 'mock-tool',
+      title: '并发回写', state: 'succeeded', taskId: 'task-video-1', estimatedCost: 1, actualCost: null, error: null,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    });
+    const ctx = makeCtx(mock, root);
+    const [first, second] = await Promise.all([
+      applyResult(ctx({ submitId, canvasId: 115 })),
+      applyResult(ctx({ submitId, canvasId: 115 })),
+    ]);
+    assert.equal([first, second].filter((r) => r.applied === true && !r.alreadyApplied).length, 1);
+    assert.equal([first, second].filter((r) => r.alreadyApplied === true).length, 1);
+    const saved = mock.state.projects.get(115).canvas_data;
+    const outs = saved.elements.filter((e) => e.type === 'video' && e.id !== 'video_src');
+    assert.equal(outs.length, 1);
+    assert.equal(outs[0].id, 'video_out');
+    assert.equal(outs[0].isProcessing, false);
+    assert.equal(outs[0].src, 'https://cdn.test/enhanced.mp4');
+    const conns = saved.elements.filter((e) => e.type === 'connector' && e.startElementId === 'video_src' && e.endElementId === 'video_out');
+    assert.equal(conns.length, 1);
+    assert.equal(readJob(root, 115, submitId).state, 'applied');
+    // 只应命中一次任务状态查询（第二次在锁内命中 applied 直接幂等返回）
+    const externalPolls = mock.state.requests.filter((r) => r.method === 'GET' && r.path === '/api/v1/tasks/external/task-video-1');
+    assert.equal(externalPolls.length, 1);
+  } finally {
+    await mock.close(); rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('R90 集成：run_status 与 apply_result 并发时串行，已 applied 的 job 不会被状态轮询降级', async () => {
+  const mock = await startMock();
+  const root = mkdtempSync(join(tmpdir(), 'canvas-r68-concurrent-status-'));
+  try {
+    const doc = {
+      version: 1,
+      elements: [
+        { id: 'video_src', type: 'video', position: { x: 0, y: 0 }, size: { width: 360, height: 640 }, zIndex: 1, fileId: 5002, src: 'https://cdn.test/src.mp4' },
+        {
+          id: 'video_out', type: 'video', position: { x: 800, y: 0 }, size: { width: 360, height: 640 }, zIndex: 2,
+          fileName: 'source.mp4', isProcessing: true, processingType: 'ai-video-generation', processingTaskPhase: 'running',
+          taskId: 'task-video-1', generator: { kind: 'video', model: 'mock-tool', inputs: {} },
+        },
+      ],
+      canvasName: '状态并发画布',
+    };
+    mock.state.projects.set(116, { id: 116, name: '状态并发画布', canvas_data: clone(doc), content_revision: 5, contentRevision: 5 });
+    mock.state.bindings.push({ id: 1, canvas_project_id: 116, canvas_project_group_id: 5 });
+    const submitId = 'sub-concurrent-status';
+    writeJob(root, 116, {
+      schemaVersion: 1, submitId, operatorKey: 'owner-1', canvasId: 116, elementId: 'video_out', type: 'video', taskType: 'video',
+      createdElement: true, sourceElementId: 'video_src', sourceElementIds: ['video_src'], toolId: 'mock-tool',
+      title: '状态并发', state: 'running', taskId: 'task-video-1', estimatedCost: 1, actualCost: null, error: null,
+      autoApplyError: 'old transient error', autoApplyAttempts: 2, autoApplyUpdatedAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    });
+    const ctx = makeCtx(mock, root);
+    await Promise.all([
+      runStatus(ctx({ submitId, canvasId: 116 })),
+      applyResult(ctx({ submitId, canvasId: 116 })),
+    ]);
+    let job = readJob(root, 116, submitId);
+    assert.equal(job.state, 'applied');
+    assert.equal(job.autoApplyError, undefined);
+    assert.equal(job.autoApplyAttempts, undefined);
+    const saved = mock.state.projects.get(116).canvas_data;
+    assert.equal(saved.elements.find((e) => e.id === 'video_out').isProcessing, false);
+    assert.equal(saved.elements.find((e) => e.id === 'video_out').src, 'https://cdn.test/enhanced.mp4');
+    assert.equal(saved.elements.filter((e) => e.type === 'connector' && e.startElementId === 'video_src' && e.endElementId === 'video_out').length, 1);
+    // 回写后再轮询也不能把 applied 降回 succeeded/running
+    const after = await runStatus(ctx({ submitId, canvasId: 116 }));
+    assert.equal(after.jobState, 'applied');
+    assert.equal(after.next.includes('已回写过'), true);
+    job = readJob(root, 116, submitId);
+    assert.equal(job.state, 'applied');
+  } finally {
+    await mock.close(); rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('R90 集成：后台 watcher 走真实 runStatus/applyResult 自动回写——stale external → detail completed → 写回画布', async () => {
+  const mock = await startMock();
+  const root = mkdtempSync(join(tmpdir(), 'canvas-r68-watcher-e2e-'));
+  try {
+    const doc = {
+      version: 1,
+      elements: [
+        { id: 'video_src', type: 'video', position: { x: 0, y: 0 }, size: { width: 360, height: 640 }, zIndex: 1, fileId: 5002, src: 'https://cdn.test/src.mp4' },
+        {
+          id: 'video_out', type: 'video', position: { x: 800, y: 0 }, size: { width: 360, height: 640 }, zIndex: 2,
+          fileName: 'source.mp4', isProcessing: true, processingType: 'ai-video-generation', processingTaskPhase: 'running',
+          taskId: 'task-stale-video', generator: { kind: 'video', model: 'mock-tool', inputs: {} },
+        },
+      ],
+      canvasName: '后台回写端到端画布',
+    };
+    mock.state.projects.set(117, { id: 117, name: '后台回写端到端画布', canvas_data: clone(doc), content_revision: 5, contentRevision: 5 });
+    mock.state.bindings.push({ id: 1, canvas_project_id: 117, canvas_project_group_id: 5 });
+    const submitId = 'sub-watcher-e2e';
+    writeJob(root, 117, {
+      schemaVersion: 1, submitId, operatorKey: 'owner-1', canvasId: 117, elementId: 'video_out', type: 'video', taskType: 'video',
+      createdElement: true, sourceElementId: 'video_src', sourceElementIds: ['video_src'], toolId: 'mock-tool',
+      title: '后台回写端到端', state: 'running', taskId: 'task-stale-video', estimatedCost: 1.2, actualCost: null, error: null,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    });
+    const ctx = makeCtx(mock, root);
+    const deps = ctx({}).deps;
+    const watcher = createCanvasJobWatcher({ deps, runStatusFn: runStatus, applyResultFn: applyResult });
+    const res = await watcher.tick();
+    assert.equal(res.results.length, 1);
+    assert.equal(res.results[0].submitId, submitId);
+    assert.equal(res.results[0].action, 'applied');
+    const saved = mock.state.projects.get(117).canvas_data;
+    const out = saved.elements.find((e) => e.id === 'video_out');
+    assert.equal(out.isProcessing, false);
+    assert.equal(out.processingTaskPhase, 'completed');
+    assert.equal(out.src, 'https://cdn.test/auto-applied.mp4');
+    assert.equal(saved.elements.filter((e) => e.type === 'connector' && e.startElementId === 'video_src' && e.endElementId === 'video_out').length, 1);
+    const job = readJob(root, 117, submitId);
+    assert.equal(job.state, 'applied');
+    assert.equal(job.taskStatus, 'completed');
+    assert.equal(readJob(root, 117, submitId).autoApplyError, undefined);
+    // 下一轮不再重复处理已 applied 任务
+    const res2 = await watcher.tick();
+    assert.deepEqual(res2.results, []);
+  } finally {
+    await mock.close(); rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('R90 集成：后台 watcher 处理失败任务——stale external → detail failed，清理节点处理中状态并记录错误，不无限重试', async () => {
+  const mock = await startMock();
+  const root = mkdtempSync(join(tmpdir(), 'canvas-r68-watcher-fail-'));
+  try {
+    const doc = {
+      version: 1,
+      elements: [
+        { id: 'video_src', type: 'video', position: { x: 0, y: 0 }, size: { width: 360, height: 640 }, zIndex: 1, fileId: 5002, src: 'https://cdn.test/src.mp4' },
+        {
+          id: 'video_out', type: 'video', position: { x: 800, y: 0 }, size: { width: 360, height: 640 }, zIndex: 2,
+          fileName: 'source.mp4', isProcessing: true, processingType: 'ai-video-generation', processingTaskPhase: 'running',
+          taskId: 'task-auto-fail', generator: { kind: 'video', model: 'mock-tool', inputs: {} },
+        },
+      ],
+      canvasName: '后台失败清理画布',
+    };
+    mock.state.projects.set(118, { id: 118, name: '后台失败清理画布', canvas_data: clone(doc), content_revision: 5, contentRevision: 5 });
+    mock.state.bindings.push({ id: 1, canvas_project_id: 118, canvas_project_group_id: 5 });
+    const submitId = 'sub-watcher-fail';
+    writeJob(root, 118, {
+      schemaVersion: 1, submitId, operatorKey: 'owner-1', canvasId: 118, elementId: 'video_out', type: 'video', taskType: 'video',
+      createdElement: true, sourceElementId: 'video_src', sourceElementIds: ['video_src'], toolId: 'mock-tool',
+      title: '后台失败清理', state: 'running', taskId: 'task-auto-fail', estimatedCost: 1, actualCost: null, error: null,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    });
+    const ctx = makeCtx(mock, root);
+    const watcher = createCanvasJobWatcher({ deps: ctx({}).deps, runStatusFn: runStatus, applyResultFn: applyResult });
+    const res = await watcher.tick();
+    assert.equal(res.results.length, 1);
+    assert.equal(res.results[0].action, 'task_failed');
+    const saved = mock.state.projects.get(118).canvas_data;
+    const out = saved.elements.find((e) => e.id === 'video_out');
+    assert.equal(out.isProcessing, false);
+    assert.equal(out.processingTaskPhase, 'failed');
+    assert.equal(out.taskFailure.message, 'upstream boom');
+    const job = readJob(root, 118, submitId);
+    assert.equal(job.state, 'failed');
+    assert.equal(job.error, 'upstream boom');
+    assert.equal(job.autoApplyAttempts, undefined);
+    assert.equal(job.autoApplyError, undefined);
+    const res2 = await watcher.tick();
+    assert.deepEqual(res2.results, []);
+  } finally {
+    await mock.close(); rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('R91 视频故事分析/生成对用户关闭：action/工具目录/run 入口均不可用；显式开启配置时保留代码仍可运行', async () => {
+  const mock = await startMock();
+  const root = mkdtempSync(join(tmpdir(), 'canvas-r91-story-disabled-'));
+  try {
+    assert.equal(getAction('video_story'), null);
+    assert.equal(listActions().some((a) => a.name === 'video_story'), false);
+    const doc = {
+      version: 1,
+      elements: [
+        { id: 'video_clip', type: 'video', position: { x: 0, y: 0 }, size: { width: 360, height: 640 }, zIndex: 1, fileId: 5002, src: 'https://cdn.test/clip.mp4', duration: 4 },
+      ],
+      canvasName: '关闭验证画布',
+    };
+    mock.state.projects.set(119, { id: 119, name: '关闭验证画布', canvas_data: clone(doc), content_revision: 5, contentRevision: 5 });
+    mock.state.bindings.push({ id: 1, canvas_project_id: 119, canvas_project_group_id: 5 });
+    const disabledCtx = makeCtx(mock, root, {
+      videoStoryFeaturesEnabled: false,
+      promptResourceIds: ['pr-7133bb81', 'pr-d74dd271', 'pr-90ecd058'],
+    });
+
+    // 工具目录不再展示视频故事 prompt resources，但其它视频特色仍在
+    const listed = await listToolsAction(disabledCtx({ canvasId: 119 }));
+    assert.equal(listed.items.some((i) => /视频故事|视频解析|视频剧本|video-story/.test(`${i.name || ''} ${i.kind || ''}`)), false);
+    assert.equal(listed.items.some((i) => String(i.name || '').includes('火山视频画质增强')), true);
+    // 直接按工具 id 查详情也被拒绝
+    const directLookup = await listToolsAction(disabledCtx({ canvasId: 119, toolId: 'pr-7133bb81' })).catch((e) => e);
+    assert.equal(directLookup.code, 13);
+    assert.match(directLookup.message, /视频故事.*取消接入/);
+
+    // run：别名与真实工具 id 均被拒绝；不估价、不写画布、不提交任务
+    for (const ident of ['video-story-analysis', 'video-story-script', 'video-story-generate']) {
+      const err = await run(disabledCtx({ canvasId: 119, toolId: ident, inputs: { prompt: 'x' } })).catch((e) => e);
+      assert.equal(err.code, 13, ident);
+      assert.match(err.message, /视频故事.*取消接入/);
+    }
+    const directIdErr = await run(disabledCtx({ canvasId: 119, toolId: 'pr-7133bb81', inputs: { output_language: 'zh' } })).catch((e) => e);
+    assert.equal(directIdErr.code, 13);
+    assert.equal(mock.state.requests.some((r) => r.method === 'POST' && r.path === '/api/v1/tasks'), false);
+    assert.equal(mock.state.requests.some((r) => r.method === 'PUT' && r.path === '/api/v1/canvas/projects'), false);
+
+    // 代码保留：测试显式开启 videoStoryFeaturesEnabled=true 后，原功能仍能进入估价确认
+    const enabledCtx = makeCtx(mock, root);
+    const preview = await run(enabledCtx({ canvasId: 119, toolId: 'video-story-analysis', refs: ['video_clip'], inputs: { output_language: 'zh' } })).catch((e) => e);
+    assert.equal(preview.code, 10);
+    assert.equal(preview.extra.outputType, 'video-story');
+    const enabledTools = await listToolsAction(makeCtx(mock, root, {
+      promptResourceIds: ['pr-7133bb81', 'pr-d74dd271', 'pr-90ecd058'],
+    })({ canvasId: 119 }));
+    assert.equal(enabledTools.items.filter((i) => i.kind === 'video-story').length, 2);
   } finally {
     await mock.close(); rmSync(root, { recursive: true, force: true });
   }

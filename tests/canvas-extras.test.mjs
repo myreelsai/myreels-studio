@@ -149,6 +149,10 @@ test('help: 返回给用户看的能力分组、示例与规则，data.text 可�
   assert.ok(h.text.includes('使用规则'));
   assert.ok(h.text.includes('暂时还做不到'));
   assert.ok(h.examples.length >= 8);
+  // 面向用户的能力介绍只讲可操作能力/效果/规则，不暴露内部功能与实现术语
+  assert.ok(!/子账号|权限控制|登录 token|实时通道|REST|refs|elementId|toolId|inputs\.lighting|doctor|jobs|schema|代码保留/.test(h.text));
+  assert.equal(h.groups.some((g) => /检查|排查/.test(g.name)), false);
+  assert.ok(h.notAvailable.includes('视频故事分析与视频故事生成（暂不提供）'));
 });
 
 test('computeTextNodeSize: 按 WebUI 5× 基准坐标计算文字节点尺寸，避免文字被裁切', () => {
