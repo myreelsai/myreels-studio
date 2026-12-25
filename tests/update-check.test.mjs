@@ -95,6 +95,33 @@ test('notice 文案：jsDelivr 兜底（无 sha）不出现「已到  v… / 落
     assert.ok(text.includes('main 最新 v0.1.27'), text);
     assert.ok(!text.includes('已到  v'), text);
     assert.ok(!text.includes('落后 ?'), text);
+    assert.ok(text.includes('重启 DeepSeek Harness'), text);
+  });
+});
+
+test('notice 文案：GitHub 网络安装的版本更新提示同样保留重启提醒', async () => {
+  const { writeFileSync, mkdirSync } = await import('node:fs');
+  const { dirname } = await import('node:path');
+  await withTempCache(async () => {
+    const file = process.env.MYREELS_UPDATE_CACHE_FILE;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({
+      checkedAt: Date.now(),
+      repo: 'myreelsai/myreels-studio',
+      branch: 'main',
+      localVersion: '0.1.26',
+      localSha: '',
+      localBranch: '',
+      latestSha: 'deadbeef',
+      latestVersion: '0.1.27',
+      behindBy: 0,
+      updateAvailable: true,
+      error: '',
+      source: 'jsdelivr',
+    }), 'utf8');
+    const text = updateNoticeText();
+    assert.ok(text.includes('在插件管理里更新/重装插件'), text);
+    assert.ok(text.includes('重启 DeepSeek Harness'), text);
   });
 });
 

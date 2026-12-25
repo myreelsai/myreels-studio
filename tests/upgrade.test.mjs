@@ -105,6 +105,7 @@ test('git clone upgrade pulls latest commit, updates version and schedules HMR r
     assert.equal(result.toSha, 'bbbbbbb');
     assert.equal(result.reload, 'scheduled');
     assert.equal(result.alreadyLatest, false);
+    assert.ok(result.message.includes('重启 DSH'), result.message);
     assert.equal(reloads.length, 1);
     assert.equal(reloads[0].hmr, hmr);
     assert.equal(reloads[0].delayMs, DEFAULT_RELOAD_DELAY_MS);
@@ -299,6 +300,7 @@ test('network install (no .git) returns DSH plugin_manager reinstall steps and n
     assert.ok(result.steps[0].includes('remove_bundle'));
     assert.ok(result.steps[1].includes('install_bundle'));
     assert.ok(result.message.includes('plugin_manager'));
+    assert.ok(result.message.includes('重启 DSH'), result.message);
     assert.equal(git.calls.some((call) => call.args[0] === 'pull'), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -410,4 +412,9 @@ test('scheduleHmrReload runs reconcileProfile inside runExclusive and records su
   } finally {
     rmSync(stateDir, { recursive: true, force: true });
   }
+});
+
+test('版本更新横幅/提示保留重启提醒（即使 myreels_upgrade 支持热重载）', () => {
+  const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.ok(client.includes('请更新插件后重启 DSH'));
 });

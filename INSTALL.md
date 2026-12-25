@@ -78,7 +78,8 @@ ERR_PNPM_EPERM rename ... node_modules\@local\myreels-studio
 ## 3. 生效
 
 安装后刷新 DSH 页面。  
-代码更新后：推荐直接对 agent 说「帮我升级一下 myreels studio 插件」，agent 会调用 myreels_upgrade（本地 Git 克隆自动 git pull + DSH HMR 热重载，无需退出 DSH；GitHub 网络安装会自动走 plugin_manager 重装并热应用）。手动方式：只改了 `lib/` 或 `client.js`，`git pull` 后重启 DSH；改了 `package.json` 的依赖，才需要重新执行 `remove_bundle` + `install_bundle`。
+代码更新后：只改了 `lib/` 或 `client.js`，`git pull` 后重启 DSH；改了 `package.json` 的依赖，才需要重新执行 `remove_bundle` + `install_bundle`。  
+也可直接对 agent 说「帮我升级一下 myreels studio 插件」，agent 会调用 myreels_upgrade（本地 Git 克隆自动 git pull + DSH HMR 热重载；GitHub 网络安装会自动走 plugin_manager 重装并热应用）；版本升级后仍建议重启 DSH 确认完全生效。
 
 ## 4. 验证
 
@@ -96,22 +97,20 @@ myreels_env_check dry = true
 
 ## 5. 升级
 
-推荐直接对 agent 说：
-
-```text
-帮我升级一下 myreels studio 插件
-```
-
-agent 会调用 `myreels_upgrade`：本地 Git 克隆自动 `git pull --ff-only` 并触发 DSH HMR 热重载；GitHub 网络安装则按返回的步骤调用 `plugin_manager` 重装并热应用。无需退出 DSH。
-
-手动方式：
-
 ```bash
 cd myreels-studio
 git pull
 ```
 
 然后重启 DSH；依赖有变化时重新安装。
+
+0.1.48 起也可直接对 agent 说：
+
+```text
+帮我升级一下 myreels studio 插件
+```
+
+agent 会调用 `myreels_upgrade`：本地 Git 克隆自动 `git pull --ff-only` 并触发 DSH HMR 热重载；GitHub 网络安装则按返回的步骤调用 `plugin_manager` 重装并热应用；**版本升级后仍建议重启 DSH 确认完全生效**。
 
 > `myreels_upgrade` 从 0.1.48 起内置；0.1.47 及更早版本需要先手动更新到 0.1.48 一次。
 

@@ -105,8 +105,8 @@ ERR_PNPM_EPERM rename ... node_modules\@local\myreels-studio
 
 agent 会调用 `myreels_upgrade`：
 
-- **本地 Git 克隆**（DSH 链接/ junction 到 clone）：在 `main` 分支执行 `git pull --ff-only`，成功后通过 DSH HMR 自动热重载插件，**无需退出 DSH**。本地有未提交修改、不在 `main` 分支或 origin 不是官方仓库时不会强行拉取，会返回原因。
-- **GitHub 网络安装**（profile 里的独立拷贝，没有 `.git`）：工具返回 DSH `plugin_manager` 的重装步骤（`remove_bundle` → `install_bundle` 官方 GitHub 地址），agent 会自动依次执行；安装完成后 DSH 会热应用新版，无需重启。
+- **本地 Git 克隆**（DSH 链接/ junction 到 clone）：在 `main` 分支执行 `git pull --ff-only`，成功后通过 DSH HMR 自动热重载插件；**版本升级后仍建议重启一次 DSH**，确保新版本完全生效。本地有未提交修改、不在 `main` 分支或 origin 不是官方仓库时不会强行拉取，会返回原因。
+- **GitHub 网络安装**（profile 里的独立拷贝，没有 `.git`）：工具返回 DSH `plugin_manager` 的重装步骤（`remove_bundle` → `install_bundle` 官方 GitHub 地址），agent 会自动依次执行；安装完成后 DSH 会热应用新版；为保险起见，版本升级后仍建议重启 DSH 确认完全生效。
 
 手动更新：
 
@@ -123,7 +123,7 @@ plugin_manager remove_bundle target = @local/myreels-studio
 plugin_manager install_bundle target = <本地 myreels-studio 目录>
 ```
 
-> 注：`myreels_upgrade` 一键升级从 0.1.48 起内置；0.1.47 及更早版本仍需先按上面的手动方式更新到 0.1.48 一次。之后即可只用一句话升级。DSH Desktop 的 HMR 重载需要 profile 正常启用 `hmr`；Headless / SDK 等未启用 HMR 的环境会返回需要重启的提示。
+> 注：`myreels_upgrade` 一键升级从 0.1.48 起内置；0.1.47 及更早版本仍需先按上面的手动方式更新到 0.1.48 一次。之后即可只用一句话升级。DSH Desktop 的 HMR 重载需要 profile 正常启用 `hmr`；**版本升级后仍建议重启 DSH 确认完全生效**；Headless / SDK 等未启用 HMR 的环境会返回需要重启的提示。
 
 详细步骤见 [INSTALL.md](INSTALL.md)。
 

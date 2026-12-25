@@ -844,9 +844,9 @@ window.__ModuleLoader__.load({
         const upd = data.update;
         const updateBanner = upd && upd.available
           ? h('div', { style: { margin: '0 0 10px', padding: '8px 12px', border: '1px solid #fed7aa', borderRadius: 8, background: '#fff7ed', color: '#9a3412', fontSize: 13, lineHeight: 1.5 } },
-                'MyReels Studio 插件有新版本：当前 ' + (upd.localVersion || '') + (upd.localSha ? ' (' + upd.localSha + ')' : '')
+              'MyReels Studio 插件有新版本：当前 ' + (upd.localVersion || '') + (upd.localSha ? ' (' + upd.localSha + ')' : '')
                 + ' → ' + (upd.branch || 'main') + ' ' + (upd.latestSha || '') + (upd.latestVersion ? ' v' + upd.latestVersion : '')
-                + (upd.behindBy ? '，落后 ' + upd.behindBy + ' 个提交' : '') + '。可对 agent 说「帮我升级一下 myreels studio 插件」（myreels_upgrade 自动升级并热重载，无需退出 DSH）；也可手动更新插件：' + (upd.repo || ''))
+                + (upd.behindBy ? '，落后 ' + upd.behindBy + ' 个提交' : '') + '。请更新插件后重启 DSH：' + (upd.repo || ''))
           : null;
         return h('div', { style: styles.page },
           navigating ? h('div', { style: styles.loadingOverlay },
