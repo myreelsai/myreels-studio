@@ -43,6 +43,33 @@ test('滚动池始终保持并发上限并补位', async () => {
   assert.deepEqual(submitted, ['ts1', 'ts2', 'ts3', 'ts4', 'ts5']);
 });
 
+test('submitOnly: 填满槽位后立即返回，不调用 poll；任务留在 inflight 供下次接手', async () => {
+  let polls = 0;
+  const submitted = [];
+  const result = await runRollingPool({
+    items: itemsOf(5),
+    slots: 2,
+    submitOnly: true,
+    submit: async ([item]) => {
+      const taskId = `t-${item.id}`;
+      submitted.push(taskId);
+      return [{ taskId, itemId: item.id }];
+    },
+    poll: async () => {
+      polls += 1;
+      return new Map();
+    },
+    sleep: noSleep,
+  });
+  assert.equal(result.stop, 'submitted');
+  assert.equal(result.submitted, 2);
+  assert.equal(result.pending, 3);
+  assert.equal(result.inflight.length, 2);
+  assert.equal(result.settled.length, 0);
+  assert.equal(polls, 0, 'submitOnly 不应阻塞等下一次轮询');
+  assert.deepEqual(submitted, ['t-s1', 't-s2']);
+});
+
 test('完成一个后先补位，再进入下一轮 poll', async () => {
   const timeline = [];
   const running = [];

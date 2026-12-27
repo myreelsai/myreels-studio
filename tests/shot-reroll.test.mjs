@@ -8,7 +8,7 @@ import {
   MAX_AUTO_REROLLS_PER_SHOT,
 } from '../lib/story/shot-reroll.js';
 
-test('默认每镜最多自动重抽 1 次', () => {
+test('显式重做闸门：每镜默认最多重做 1 次，超过需人工确认', () => {
   assert.equal(MAX_AUTO_REROLLS_PER_SHOT, 1);
   assert.equal(evaluateShotReroll({ used: 0 }).allow, true);
   assert.equal(evaluateShotReroll({ used: 1 }).allow, false);

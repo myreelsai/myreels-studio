@@ -126,6 +126,13 @@ myreels_project_open projectTitle="示例短剧" episodeNo=4
 - 逐镜生成与失败重试
 - 视频模型、时长和预算约束
 - 参考图、变体连续性和镜头合同检查
+- 批量生成默认并行数：资产图片 50、分镜视频 20（滚动池并发补位）
+- 分镜视频只负责生成：默认不做生成后抽帧验收、确认或重抽/抽卡；保留手动 `myreels_video_check` 抽帧检查能力，仅在用户明确要求时执行并把帧图/联系表返回给 Agent 查看
+- 多集流水线：`myreels_run_advance(stage="assets"|"shots", submitOnly=true)` 非阻塞提交后立即返回，可继续推进同一会话本剧其它集；再次调用同一 runId 续查/收尾/补位（默认阻塞模式与 `wait=true` 保持兼容）
+- 跨会话全局并发保护：`globalImageParallelism`（默认 100）、`globalVideoParallelism`（默认 40）限制同一插件进程内多会话总并发并按活跃会话公平分配；不修改项目自身的 `imageParallelism`/`videoParallelism` 设置，<=0 关闭
+- 本地媒体异步化：渲染/成片 ffmpeg 改为异步 `spawn`，逐镜归一化/ASR 受限并行；全局本地 ffmpeg 默认 3、ASR 默认 2（`MYREELS_LOCAL_FFMPEG_CONCURRENCY` / `MYREELS_LOCAL_ASR_CONCURRENCY` 可调），避免一个会话阻塞其他会话
+- 技术 QC 默认关闭：`myreels_render(qc=true)` 才执行黑帧/冻结/时长全量检查；视觉抽帧验收 `myreels_video_check` 仍只在用户明确要求时调用
+- 分镜提示词批量导出/导入（`myreels_prompt_export` / `myreels_prompt_import`）：可一次导出多集为 TXT + 同名清单，头部带当前视频模型硬限制（提示词/参考图/单段时长）与逐镜参考图/超长诊断；优化后先预检再写回故事台。导入会规范并补回参考图标签，按画面保守补绑唯一可确定的有图资产（台词/音效/画外音不触发），未解析/缺图/歧义标签和模型硬约束超限按分镜拦截，默认拦截改台词与导出后被并发修改的分镜；换绑角色/场景有效变体时给确认警告；生成前检查照常保留
 
 ### 画布操作
 

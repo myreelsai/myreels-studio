@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRefTags, buildRefIndex, resolveRefTags, compileShotRefs, similarity, findClosestVariant } from '../lib/story/refs.js';
+import { parseRefTags, buildRefIndex, resolveRefTags, compileShotRefs, similarity, findClosestVariant, continuityRefIssues } from '../lib/story/refs.js';
 
 const assets = [
   { id: 'a-char', name: '甲方代表', assetType: 'character' },
@@ -22,6 +22,39 @@ test('parseRefTags: 解析变体与资产名', () => {
   assert.equal(tags.length, 2);
   assert.equal(tags[0].variant, '深色衬衫商务造型');
   assert.equal(tags[0].asset, '甲方代表');
+});
+
+test('continuityRefIssues：只有角色会触发连续分镜造型变更/漏绑提示', () => {
+  const characterAssets = new Set(['甲方代表']);
+  const previous = new Map([
+    ['甲方代表', { variantName: '深色衬衫商务造型' }],
+    ['物品', { variantName: '项目章' }],
+    ['大会议室', { variantName: '大会议室·日间默认视角' }],
+  ]);
+  // 同一容器下换成另一件物品、场景换时段都不是造型变更。
+  const nonCharacter = new Map([
+    ['甲方代表', { variantName: '深色衬衫商务造型' }],
+    ['物品', { variantName: '标书' }],
+    ['大会议室', { variantName: '大会议室·夜间默认视角' }],
+  ]);
+  assert.deepEqual(continuityRefIssues({ previousByAsset: previous, currentByAsset: nonCharacter, characterAssets, promptText: '甲方代表站在会议室', shotNo: 2 }), []);
+
+  const changed = new Map([
+    ['甲方代表', { variantName: '白色T恤居家造型' }],
+    ['物品', { variantName: '标书' }],
+  ]);
+  const issues = continuityRefIssues({ previousByAsset: previous, currentByAsset: changed, characterAssets, promptText: '甲方代表站在会议室', shotNo: 3 });
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].status, 'continuity-variant-change');
+  assert.equal(issues[0].variant, '白色T恤居家造型');
+  assert.match(issues[0].suggestion, /上一镜使用 \(@深色衬衫商务造型 \| 甲方代表\)/);
+  assert.equal(issues[0].patch, '(@深色衬衫商务造型 | 甲方代表)');
+
+  const missing = new Map([['物品', { variantName: '标书' }]]);
+  const missingIssues = continuityRefIssues({ previousByAsset: previous, currentByAsset: missing, characterAssets, promptText: '甲方代表仍站在会议室', shotNo: 4 });
+  assert.equal(missingIssues.length, 1);
+  assert.equal(missingIssues[0].status, 'continuity-ref-missing');
+  assert.match(missingIssues[0].suggestion, /本镜仍出现角色「甲方代表」，但缺少参考标签/);
 });
 
 test('resolveRefTags: 变体有图=ok，变体缺图=variant-no-image', () => {
