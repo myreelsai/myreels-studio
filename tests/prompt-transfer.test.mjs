@@ -9,6 +9,7 @@ import {
   parsePromptImport,
   promptHash,
   repairPromptReferences,
+  auditPromptReferenceMatch,
 } from '../lib/story/prompt-transfer.js';
 import { dialogueDiff } from '../lib/story/shot-prompt-guard.js';
 
@@ -379,4 +380,50 @@ test('canonicalPromptText/promptHash：CRLF 与首尾空行不影响哈希，正
   assert.equal(promptHash('A\r\n\r\nB\r\n'), promptHash('\nA\n\nB'));
   assert.notEqual(promptHash('A\n\nB'), promptHash('A\n\nC'));
   assert.equal(PROMPT_TRANSFER_FILE_VERSION, 2);
+});
+
+test('auditPromptReferenceMatch：正文新增角色/道具/场景漏绑标签时阻断，绑定后通过', () => {
+  const missing = auditPromptReferenceMatch({
+    prompt: '【分镜时序】\n徐牧站在徐牧家院子中，手里拿着镰刀，面对刀疤男。\n音效：风声。',
+    catalog,
+  });
+  const codes = missing.map((x) => `${x.assetName}:${x.code}`);
+  assert.ok(codes.includes('徐牧:ambiguous-mention') || codes.includes('刀疤男:unbound-mention'));
+  assert.ok(missing.some((x) => x.variantName === '镰刀' && x.code === 'unbound-mention'));
+  assert.ok(codes.some((x) => x.startsWith('徐牧家院子:ambiguous-mention')));
+
+  const ok = auditPromptReferenceMatch({
+    prompt: '【整体设定】\n- 角色：(@徐牧·棍夫粗布短打造型 | 徐牧)\n- 角色：(@刀疤男·打手造型 | 刀疤男)\n- 场景：(@徐牧家院子·日间默认视角 | 徐牧家院子)\n- 物品：(@镰刀 | 物品)\n\n徐牧在院子里拿着镰刀面对刀疤男。\n音效：风声。',
+    catalog,
+  });
+  assert.deepEqual(ok, []);
+});
+
+test('auditPromptReferenceMatch：台词/音效提到的名字不触发误报', () => {
+  const issues = auditPromptReferenceMatch({
+    prompt: '【分镜时序】\n刀疤男抬手。\n刀疤男：{徐牧，把镰刀放下！}\n音效：镰刀落地声。\n【负面提示词】\n不出现姜采薇。',
+    catalog,
+  });
+  assert.deepEqual(issues.map((x) => `${x.assetName}:${x.code}`), ['刀疤男:unbound-mention']);
+});
+
+test('auditPromptReferenceMatch：明确提到某个造型时不因资产正名同时出现而误判多造型歧义', () => {
+  const issues = auditPromptReferenceMatch({
+    prompt: '【分镜时序】\n徐牧穿着棍夫粗布短打造型站在院中。',
+    catalog,
+  });
+  const hit = issues.find((x) => x.assetName === '徐牧');
+  assert.equal(hit?.code, 'unbound-mention');
+  assert.deepEqual(hit?.candidates, ['(@徐牧·棍夫粗布短打造型 | 徐牧)']);
+  assert.ok(!issues.some((x) => x.assetName === '徐牧' && x.code === 'ambiguous-mention'));
+});
+
+test('auditPromptReferenceMatch：已绑定旧造型但正文写了另一个造型时报告不匹配', () => {
+  const issues = auditPromptReferenceMatch({
+    prompt: '【整体设定】\n- 角色：(@徐牧·棍夫粗布短打造型 | 徐牧)\n\n徐牧换上了现代土木工程师造型站在院中。',
+    catalog,
+  });
+  const hit = issues.find((x) => x.assetName === '徐牧');
+  assert.equal(hit?.code, 'variant-mismatch');
+  assert.deepEqual(hit?.candidates, ['(@徐牧·现代土木工程师造型 | 徐牧)']);
 });
