@@ -33,15 +33,18 @@ test('fitBlock：任何长度都不丢字、不超行数', () => {
   }
 });
 
-test('wrapSrt：保留 SRT 结构、正文一字不丢、缩字号时加 \\fs 标签', () => {
+test('wrapSrt：保留 SRT 结构、正文一字不丢、超长自动拆成多条不超行', () => {
   const body = 'もしもし'.repeat(20);
   const out = wrapSrt(`1\n00:00:01,000 --> 00:00:05,000\n${body}`, 20, 2, 'ja', 12);
-  const lines = out.split('\n');
-  assert.equal(lines[1], '00:00:01,000 --> 00:00:05,000');
-  const rows = lines.slice(2);
-  assert.ok(rows.length <= 2);
-  assert.equal(norm(rows.join('').replace(/\{\\fs\d+\}/g, '')), norm(body));
-  assert.ok(rows[0].startsWith('{\\fs'), '缩字号时应插入 \\fs 标签');
+  const blocks = out.split('\n\n').filter(Boolean);
+  assert.ok(blocks.length > 1, '超长正文应拆成多条字幕');
+  const text = blocks.map((b) => b.split('\n').slice(2).join('')).join('').replace(/\{\\fs\d+\}/g, '');
+  assert.equal(norm(text), norm(body));
+  for (const block of blocks) {
+    const lines = block.split('\n');
+    assert.ok(lines.slice(2).length <= 2, '每条最多 2 行');
+    assert.match(lines[1], /^\d\d:\d\d:\d\d,\d{3} --> \d\d:\d\d:\d\d,\d{3}$/);
+  }
 });
 
 test('enforceMinCueDuration：可借位时补到最短时长，且不合并文字', () => {

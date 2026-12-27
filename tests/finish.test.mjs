@@ -12,11 +12,16 @@ test('wrapSrt：默认最多三行、优先在标点断行、超行自动缩字�
   const punct = wrapSrt('1\n00:00:00,000 --> 00:00:03,000\n请你把书本放下，别再说这些话。\n', 13, 3);
   assert.deepEqual(punct.split('\n').slice(2), ['请你把书本放下，', '别再说这些话。']);
 
-  // 超过 3 行 → 自动缩小字号（{\fsNN} 覆盖标签）
+  // 超过单条可承载上限 → 自动拆成多条顺序字幕，避免强行缩成超宽行被屏幕截断
   const long = '1\n00:00:00,000 --> 00:00:05,000\n这是一段用来测试的字幕文本，内容故意写得比较长，目的就是看它会不会自动把字号缩小，直到能放进三行里面去。\n';
   const shrunk = wrapSrt(long, 13, 3, 'zh', 10);
-  assert.match(shrunk, /\{\\fs([6-9])\}/);
-  assert.ok(shrunk.split('\n').length - 2 <= 3);
+  const cues = parseSrt(shrunk);
+  assert.ok(cues.length > 1, '超长字幕应拆成多条');
+  assert.equal(cues.map((c) => c.text).join('').replace(/\s/g, ''), '这是一段用来测试的字幕文本，内容故意写得比较长，目的就是看它会不会自动把字号缩小，直到能放进三行里面去。');
+  for (const cue of cues) {
+    assert.ok(Array.from(cue.text.replace(/\s/g, '')).length <= 39, '单条字幕不应超过行宽×行数');
+    assert.ok(cue.end > cue.start, '拆分后的字幕时间必须有效');
+  }
 });
 
 test('parseSrt：时间与文本都能还原', () => {

@@ -63,6 +63,16 @@ test('withPluginTaskTitle: 顶层 title 与嵌套 generationTaskConfig.title 都
   assert.equal(again.groups[0].generate.generationTaskConfig.title, out.groups[0].generate.generationTaskConfig.title);
 });
 
+test('withPluginTaskTitle: 没有任何标题/任务配置时补顶层带前缀标题，避免平台回退默认标题', () => {
+  const out = withPluginTaskTitle({ generationItems: [{ shotId: 's1' }] }, { fallbackTitle: 'Story shot_video generation' });
+  assert.equal(out.title, '【MyReels Studio】Story shot_video generation');
+  assert.equal(out.generationTaskConfig, undefined);
+  // 已有 generationTaskConfig 时不额外加顶层 title，只处理配置标题
+  const configured = withPluginTaskTitle({ generationTaskConfig: { serviceId: 'svc' } }, { fallbackTitle: 'Story shot_video generation' });
+  assert.equal(configured.title, undefined);
+  assert.equal(configured.generationTaskConfig.title, '【MyReels Studio】Story shot_video generation');
+});
+
 test('story client 提交边界兜底：变体/候选/分析请求即使传入未加前缀或缺失标题也带固定前缀', async () => {
   const prev = globalThis.fetch;
   const calls = [];
@@ -140,4 +150,22 @@ test('canvas buildClients 向任务接口注入宿主 formatTaskTitle，生产�
     globalThis.fetch = prev;
   }
   assert.equal(captured.title, '【MyReels Studio】画布生成 · image');
+});
+
+test('submitShotVideoBatch: 无 generationTaskConfig 的请求也补顶层带前缀标题', async () => {
+  const prev = globalThis.fetch;
+  let captured = null;
+  globalThis.fetch = async (_url, init = {}) => {
+    captured = JSON.parse(String(init.body || '{}'));
+    return new Response(JSON.stringify({ success: true, data: { items: [{ taskId: 't1' }] } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  try {
+    await submitShotVideoBatch('https://api.test', 'tok', 'ep1', { shotIds: ['s1'], generationItems: [{ shotId: 's1' }] });
+  } finally {
+    globalThis.fetch = prev;
+  }
+  assert.equal(captured.title, '【MyReels Studio】Story shot_video generation');
 });
