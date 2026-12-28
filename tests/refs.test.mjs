@@ -24,6 +24,29 @@ test('parseRefTags: 解析变体与资产名', () => {
   assert.equal(tags[0].asset, '甲方代表');
 });
 
+test('parseRefTags: 变体/资产名包含中英文括号时不被提前截断', () => {
+  const tags = parseRefTags('(@客厅(内)·白天 | 客厅(内)) 和 (@客厅（内）·夜晚 | 客厅（内）)');
+  assert.equal(tags.length, 2);
+  assert.equal(tags[0].variant, '客厅(内)·白天');
+  assert.equal(tags[0].asset, '客厅(内)');
+  assert.equal(tags[1].variant, '客厅（内）·夜晚');
+  assert.equal(tags[1].asset, '客厅（内）');
+});
+
+test('compileShotRefs: 含括号的变体/资产名正确映射参考图', () => {
+  const parenIndex = buildRefIndex(
+    [{ id: 's1', name: '客厅(内)', assetType: 'scene' }, { id: 's2', name: '客厅（内）', assetType: 'scene' }],
+    new Map([
+      ['s1', [{ id: 'v1', name: '客厅(内)·白天', imageUrl: 'https://img/hall-a.png' }]],
+      ['s2', [{ id: 'v2', name: '客厅（内）·夜晚', imageUrl: 'https://img/hall-b.png' }]],
+    ]),
+  );
+  const out = compileShotRefs('(@客厅(内)·白天 | 客厅(内)) 和 (@客厅（内）·夜晚 | 客厅（内）)', parenIndex);
+  assert.equal(out.issues.length, 0);
+  assert.deepEqual(out.images, ['https://img/hall-a.png', 'https://img/hall-b.png']);
+  assert.match(out.prompt, /【<<<image1>>>】 和 【<<<image2>>>】/);
+});
+
 test('continuityRefIssues：只有角色会触发连续分镜造型变更/漏绑提示', () => {
   const characterAssets = new Set(['甲方代表']);
   const previous = new Map([

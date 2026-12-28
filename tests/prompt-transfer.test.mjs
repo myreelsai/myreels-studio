@@ -83,6 +83,28 @@ test('导出包：多集带集标记、提示词可读、清单含稳定 shotId 
   assert.ok(pkg.text.includes('带换行'));
 });
 
+test('括号资产名：repairPromptReferences/audit 不截断中英文括号标签', () => {
+  const parenAssets = [
+    { id: 'a_hall_a', name: '咖啡馆(内)', assetType: 'scene' },
+    { id: 'a_hall_b', name: '咖啡馆（内）', assetType: 'scene' },
+  ];
+  const parenVariants = new Map([
+    ['a_hall_a', [{ id: 'v_hall_a', name: '咖啡馆(内)·日间默认视角', variantType: 'lighting_view', imageUrl: 'https://img/hall-a.png' }]],
+    ['a_hall_b', [{ id: 'v_hall_b', name: '咖啡馆（内）·夜间默认视角', variantType: 'lighting_view', imageUrl: 'https://img/hall-b.png' }]],
+  ]);
+  const parenCatalog = buildPromptCatalog(parenAssets, parenVariants);
+  for (const tag of [
+    '(@咖啡馆(内)·日间默认视角 | 咖啡馆(内))',
+    '(@咖啡馆（内）·夜间默认视角 | 咖啡馆（内）)',
+  ]) {
+    const repaired = repairPromptReferences({ incomingPrompt: `画面：${tag} 内景。`, catalog: parenCatalog });
+    assert.equal(repaired.unresolved.length, 0);
+    assert.ok(repaired.prompt.includes(tag));
+    const audited = auditPromptReferenceMatch({ prompt: repaired.prompt, catalog: parenCatalog });
+    assert.equal(audited.length, 0);
+  }
+});
+
 test('导出包：头部目录不出现时逐集正文仍完整，且不会残留伪 marker 行', () => {
   const pkg = buildPromptExportPackage({
     projectId: 'p1', projectTitle: '无图项目', episodes: [{ episodeNo: 3, title: '第3集', shots: [{ id: 's9', shotNo: 4, prompt: '镜头A' }] }], catalog: [],
