@@ -8,7 +8,7 @@ import {
   projectSettingsReady,
   shotDurationChoices,
 } from '../lib/story/analysis.js';
-import { buildAnalyzeRequest } from '../lib/story/client.js';
+import { buildAnalyzeRequest, fetchAnalyzerTool, submitAnalyze } from '../lib/story/client.js';
 
 test('剧本分析默认人工确认，auto 或显式 confirm 才直接提交', () => {
   assert.equal(analysisReviewMode({}), 'manual');
@@ -62,6 +62,7 @@ test('项目分析参数映射到提交字段', () => {
   assert.equal(settings.outputLanguage, 'ja');
   assert.equal(settings.aspectRatio, '9:16');
   assert.match(analysisSettingsText(settings), /人工/);
+  assert.match(analysisSettingsText(settings), /分析模型=group2/);
 });
 
 test('分镜时长上限档位跟平台分析工具 schema 走（含 45 档）', () => {
@@ -71,4 +72,75 @@ test('分镜时长上限档位跟平台分析工具 schema 走（含 45 档）',
   assert.deepEqual(shotDurationChoices(tool, 60), [15, 30, 45, 60]);
   // 拿不到 schema 时退回兜底档位（含 45）
   assert.deepEqual(shotDurationChoices(null, 30), [15, 30, 45]);
+});
+
+test('Analyzer 工具 schema 请求透传浏览器语言，和 WebUI 列表保持一致', async () => {
+  const originalFetch = globalThis.fetch;
+  let captured = null;
+  globalThis.fetch = async (url, options) => {
+    captured = { url: String(url), headers: options?.headers };
+    return new Response(JSON.stringify({
+      success: true,
+      data: {
+        userInputSchema: {
+          llm_group: {
+            default: 'group2',
+            options: [{ label: 'Stable Version v202612', value: 'group2' }],
+          },
+        },
+      },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const tool = await fetchAnalyzerTool('https://api.example.test', 'token-1', 'zh-CN,zh;q=0.9');
+    assert.equal(captured.headers['Accept-Language'], 'zh-CN,zh;q=0.9');
+    assert.equal(captured.headers.Authorization, 'Bearer token-1');
+    assert.equal(tool.userInputSchema.llm_group.options[0].label, 'Stable Version v202612');
+    await fetchAnalyzerTool('https://api.example.test', 'token-1', '*');
+    assert.equal(captured.headers['Accept-Language'], 'zh-CN');
+    await fetchAnalyzerTool('https://api.example.test', 'token-1', '');
+    assert.equal(captured.headers['Accept-Language'], 'zh-CN');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('提交分析前校正失效的 llm_group，避免界面显示默认模型但请求仍发旧值', async () => {
+  const originalFetch = globalThis.fetch;
+  let submittedBody = null;
+  globalThis.fetch = async (url, options) => {
+    const target = String(url);
+    if (target.includes('/api/v1/tools/story-analyzer-analysis')) {
+      return new Response(JSON.stringify({
+        success: true,
+        data: {
+          userInputSchema: {
+            llm_group: {
+              default: 'group2',
+              options: [{ label: 'Stable Version v202612', value: 'group2' }],
+            },
+          },
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (target.includes('/api/v1/story-scripts/script-1/analyze')) {
+      submittedBody = JSON.parse(String(options?.body || '{}'));
+      return new Response(JSON.stringify({
+        success: true,
+        data: { task: { id: 'task-1' }, run: { status: 'queued' }, episodes: [] },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    throw new Error(`unexpected fetch: ${target}`);
+  };
+  try {
+    await submitAnalyze('https://api.example.test', 'token-1', 'script-1', {
+      text: '第1集\n【1-1 日 内 房间】\n人物：甲\n甲：你好',
+      mode: 'script_standard',
+      episodeNo: 1,
+      analysis: { llmGroup: 'group4' },
+    });
+    assert.equal(submittedBody.llm_group, 'group2');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

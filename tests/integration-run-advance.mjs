@@ -168,7 +168,11 @@ const server = http.createServer(async (req, res) => {
       w.events.push(`settle:${shotId}`);
       return send({ data: { ok: true } });
     }
-    w.unknown.push(`${req.method} ${req.url}`);
+      // 平台聚合 SSE 端点：本 mock 服务不实现流式响应，显式 404 让插件降级到 HTTP 轮询。
+      if (req.method === 'POST' && p === '/api/v1/tasks/stream') {
+        return send({ success: false, error: { code: 'SSE_NOT_AVAILABLE' } }, 404);
+      }
+      w.unknown.push(`${req.method} ${req.url}`);
     return send({ error: 'not found', path: p }, 404);
   } catch (error) {
     w.unknown.push(`ERR ${req.method} ${req.url}: ${error?.stack || error}`);

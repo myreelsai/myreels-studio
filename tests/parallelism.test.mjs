@@ -6,9 +6,9 @@ test('默认并行数：资产图片 50、分镜视频 20、分析保持 5', () 
   assert.equal(PARALLELISM_DEFAULTS.image, 50);
   assert.equal(PARALLELISM_DEFAULTS.video, 20);
   assert.equal(PARALLELISM_DEFAULTS.analysis, 5);
-  assert.equal(PARALLELISM_MAX.image, 100);
-  assert.equal(PARALLELISM_MAX.video, 100);
-  assert.equal(PARALLELISM_MAX.analysis, 50);
+  assert.equal(PARALLELISM_MAX.image, 50);
+  assert.equal(PARALLELISM_MAX.video, 50);
+  assert.equal(PARALLELISM_MAX.analysis, 5);
 });
 
 test('项目未设置或为 0 时用新默认值：图片 50、视频 20', () => {
@@ -29,16 +29,15 @@ test('项目显式保存的并行数继续生效（不把旧的 5/10 强行迁�
 });
 
 test('并行数夹在 1..上限之间，非法负数退回 1，超过上限按上限', () => {
-  assert.equal(clampParallelism('image', 51), 51);
-  assert.equal(clampParallelism('image', 101), 100);
-  assert.equal(clampParallelism('image', 999), 100);
+  assert.equal(clampParallelism('image', 51), 50);
+  assert.equal(clampParallelism('image', 999), 50);
   assert.equal(clampParallelism('image', -3), 1);
   assert.equal(clampParallelism('video', 21), 21);
-  assert.equal(clampParallelism('video', 101), 100);
-  assert.equal(clampParallelism('video', 999), 100);
+  assert.equal(clampParallelism('video', 51), 50);
+  assert.equal(clampParallelism('video', 999), 50);
   assert.equal(clampParallelism('video', -1), 1);
-  assert.equal(clampParallelism('analysis', 51), 50);
-  assert.equal(clampParallelism('analysis', 999), 50);
+  assert.equal(clampParallelism('analysis', 6), 5);
+  assert.equal(clampParallelism('analysis', 999), 5);
   assert.equal(clampParallelism('unknown-kind', 999), 1);
 });
 
