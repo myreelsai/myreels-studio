@@ -603,6 +603,73 @@ function report(name, ok, detail = '') {
     `ok=${audit.ok} items=${audit.items?.length} summary=${JSON.stringify(audit.summary)} blockers=${JSON.stringify(audit.blockers)}`);
 }
 
+// ── Scenario 15: 显式分辨率与 videoParams 进入提交 payload ──
+{
+  resetWorld({ shots: 1, vp: 2, ruleForShot: () => 'complete1' });
+  world.videoSchemaOverride = {
+    aspect_ratio: { type: 'string', default: '9:16' },
+    duration: { options: [{ value: 5 }, { value: 10 }] },
+    resolution: {
+      type: 'select', default: '480P',
+      options: [{ value: '480P' }, { value: '720P' }, { value: '1080P' }],
+    },
+    sound: { type: 'select', default: true, options: [{ label: 'off', value: false }, { label: 'on', value: true }] },
+    prompt: { maxLength: 4000 },
+    images: { maxFiles: 4 },
+  };
+  writeFileSync(authFile, JSON.stringify({ accessToken: 'itest-token-s15', apiBaseUrl: BASE, loggedOut: false, updatedAt: new Date().toISOString() }), 'utf8');
+  writeState();
+  const r = await tool.execute({ runId: 'run-it', stage: 'shots', resolution: '720P', videoParams: { sound: false } });
+  const body = world.postBodies[0] || {};
+  const itemInput = body.generationItems?.[0]?.userInput || {};
+  const taskInput = body.generationTaskConfig?.userInput || {};
+  const ok = r.ok === true && r.stage === 'SHOTS_DONE' && r.resolution === '720P'
+    && itemInput.resolution === '720P' && taskInput.resolution === '720P'
+    && itemInput.sound === false && taskInput.sound === false
+    && world.posts === 1 && world.unknown.length === 0;
+  report('S15 显式分辨率/videoParams 进入真实 run_advance 提交 payload', ok,
+    `stage=${r.stage} resolution=${r.resolution} item=${JSON.stringify({ resolution: itemInput.resolution, sound: itemInput.sound })} task=${JSON.stringify({ resolution: taskInput.resolution, sound: taskInput.sound })} posts=${world.posts} blockers=${JSON.stringify(r.blockers)}`);
+}
+
+// ── Scenario 16: 不支持的分辨率在提交前拦截，不产生任务/扣点 ──
+{
+  resetWorld({ shots: 1, vp: 2, ruleForShot: () => 'complete1' });
+  world.videoSchemaOverride = {
+    aspect_ratio: { type: 'string', default: '9:16' },
+    duration: { options: [{ value: 5 }, { value: 10 }] },
+    resolution: { type: 'select', default: '480P', options: [{ value: '480P' }, { value: '720P' }] },
+    prompt: { maxLength: 4000 },
+    images: { maxFiles: 4 },
+  };
+  writeFileSync(authFile, JSON.stringify({ accessToken: 'itest-token-s16', apiBaseUrl: BASE, loggedOut: false, updatedAt: new Date().toISOString() }), 'utf8');
+  writeState();
+  const r = await tool.execute({ runId: 'run-it', stage: 'shots', resolution: '1080P' });
+  const ok = r.ok === false && r.stage === 'BLOCKED' && world.posts === 0
+    && (r.blockers || []).some((b) => /分辨率 1080P/.test(b)) && /未下单/.test(String(r.message || ''));
+  report('S16 非法分辨率在提交前拦截', ok,
+    `stage=${r.stage} ok=${r.ok} posts=${world.posts} msg=${r.message || ''} blockers=${JSON.stringify(r.blockers)}`);
+}
+
+// ── Scenario 17: videoParams 未知字段/受保护字段拦截，不静默忽略 ──
+{
+  resetWorld({ shots: 1, vp: 2, ruleForShot: () => 'complete1' });
+  world.videoSchemaOverride = {
+    aspect_ratio: { type: 'string', default: '9:16' },
+    duration: { options: [{ value: 5 }, { value: 10 }] },
+    resolution: { type: 'select', default: '480P', options: [{ value: '480P' }, { value: '720P' }] },
+    prompt: { maxLength: 4000 },
+    images: { maxFiles: 4 },
+  };
+  writeFileSync(authFile, JSON.stringify({ accessToken: 'itest-token-s17', apiBaseUrl: BASE, loggedOut: false, updatedAt: new Date().toISOString() }), 'utf8');
+  writeState();
+  const r = await tool.execute({ runId: 'run-it', stage: 'shots', videoParams: { unknown_field: 1, resolution: '720P' } });
+  const ok = r.ok === false && r.stage === 'BLOCKED' && world.posts === 0
+    && (r.blockers || []).some((b) => /不支持参数 unknown_field/.test(b))
+    && (r.blockers || []).some((b) => /不支持覆盖 resolution/.test(b));
+  report('S17 videoParams 未知字段/受保护字段拦截', ok,
+    `stage=${r.stage} ok=${r.ok} posts=${world.posts} blockers=${JSON.stringify(r.blockers)}`);
+}
+
 await new Promise((resolve) => server.close(resolve));
 try { rmSync(ROOT, { recursive: true, force: true }); } catch { /* 临时目录清理失败不影响测试结论 */ }
 const failed = results.filter((x) => !x.ok);

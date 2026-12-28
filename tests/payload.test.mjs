@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildShotVideoItemFromParts, buildShotVideoTaskConfig } from '../lib/story/payload.js';
+import {
+  buildShotVideoItemFromParts,
+  buildShotVideoTaskConfig,
+  resolveShotVideoResolution,
+  resolveShotVideoModelForResolution,
+  resolveShotVideoResolutionFromModel,
+} from '../lib/story/payload.js';
 
 const tool = {
   id: 'tool-v',
@@ -77,3 +83,94 @@ test('shot video payload: 换模型字段名仍能正确映射', () => {
   assert.equal(item.finalParameters.aspect_ratio, '9:16');
 });
 
+test('shot video resolution: 显式分辨率覆盖默认值并同步到 task config', () => {
+  const schema = {
+    aspect_ratio: { default: 'adaptive' },
+    duration: { default: 5 },
+    resolution: {
+      type: 'select',
+      default: '480P',
+      options: [
+        { label: '480P', value: '480P' },
+        { label: '720P', value: '720P' },
+        { label: '1080P', value: '1080P' },
+      ],
+    },
+  };
+  assert.equal(resolveShotVideoResolution(schema, '720p').value, '720P');
+  assert.equal(resolveShotVideoResolution(schema, '1080P').value, '1080P');
+  assert.equal(resolveShotVideoResolution(schema, '4K').value, '');
+  const noResolutionSchema = { aspect_ratio: { default: 'adaptive' }, duration: { default: 5 } };
+  assert.equal(resolveShotVideoResolution(noResolutionSchema, '720P').supported, false);
+
+  const cfg = { defaultAspect: '9:16', videoSchema: schema, resolution: '720P' };
+  const item = buildShotVideoItemFromParts({ id: 'shot-1' }, 'prompt', [], cfg, 15);
+  assert.equal(item.userInput.resolution, '720P');
+  const body = buildShotVideoTaskConfig({ id: 'tool-1', serviceId: 'svc-1', userInputSchema: schema }, cfg);
+  assert.equal(body.userInput.resolution, '720P');
+
+  const defaultItem = buildShotVideoItemFromParts({ id: 'shot-2' }, 'prompt', [], { defaultAspect: '9:16', videoSchema: schema }, 15);
+  assert.equal(defaultItem.userInput.resolution, '480P');
+});
+
+test('shot video payload: videoParams 覆盖可见生成参数，固定槽位模板按必需槽位分配图片', () => {
+  const schema = {
+    aspect_ratio: { default: 'adaptive' },
+    duration: { default: 5 },
+    resolution: { type: 'select', default: '480P', options: [{ value: '480P' }, { value: '720P' }] },
+    sound: { type: 'select', default: true, options: [{ label: 'off', value: false }, { label: 'on', value: true }] },
+    seed: { type: 'number', default: 0 },
+    negative_prompt: { type: 'string', default: '' },
+  };
+  const cfg = {
+    defaultAspect: '9:16',
+    videoSchema: schema,
+    extraInputs: { sound: false, seed: 42, negative_prompt: 'blur' },
+  };
+  const item = buildShotVideoItemFromParts({ id: 'shot-1' }, 'prompt', ['https://img/a.png'], cfg, 15);
+  assert.equal(item.userInput.sound, false);
+  assert.equal(item.userInput.seed, 42);
+  assert.equal(item.userInput.negative_prompt, 'blur');
+  const taskConfig = buildShotVideoTaskConfig({ id: 'tool-1', serviceId: 'svc-1', userInputSchema: schema }, cfg);
+  assert.equal(taskConfig.userInput.seed, 42);
+
+  const templateSchema = {
+    aspect_ratio: { default: 'adaptive' },
+    duration: { default: 5 },
+    image1: { type: 'image', required: true },
+    image2: { type: 'image', required: true },
+    image3: { type: 'image', required: true },
+    images: { type: 'images', required: false },
+  };
+  const urls = ['https://img/1.png', 'https://img/2.png', 'https://img/3.png', 'https://img/4.png'];
+  const templateItem = buildShotVideoItemFromParts({ id: 'shot-2' }, 'prompt', urls, { defaultAspect: '9:16', videoSchema: templateSchema }, 15);
+  assert.equal(templateItem.userInput.image1, urls[0]);
+  assert.equal(templateItem.userInput.image2, urls[1]);
+  assert.equal(templateItem.userInput.image3, urls[2]);
+  assert.deepEqual(templateItem.userInput.images, [urls[3]]);
+});
+
+test('shot video resolution: 可见子模型字段随分辨率联动', () => {
+  const schema = {
+    model: {
+      type: 'select',
+      hidden: false,
+      default: 'happywan-turbo-hy-480p',
+      options: [
+        { value: 'happywan-turbo-hy-480p' },
+        { value: 'happywan-turbo-hy-720p' },
+        { value: 'happywan-turbo-hy-1080p' },
+      ],
+    },
+  };
+  assert.equal(resolveShotVideoModelForResolution(schema, '720P'), 'happywan-turbo-hy-720p');
+  assert.equal(resolveShotVideoModelForResolution(schema, '1080p'), 'happywan-turbo-hy-1080p');
+  assert.equal(resolveShotVideoModelForResolution({ ...schema, model: { ...schema.model, hidden: true } }, '720P'), '');
+  const resolutionSchema = {
+    resolution: { type: 'select', default: '480P', options: [{ value: '480P' }, { value: '720P' }, { value: '1080P' }] },
+  };
+  assert.equal(resolveShotVideoResolutionFromModel(resolutionSchema, 'happywan-turbo-hy-720p'), '720P');
+  assert.equal(resolveShotVideoResolutionFromModel(resolutionSchema, 'myreels-vega-mini'), '');
+  const stringOptionsSchema = { resolution: { type: 'select', options: ['480P', '720P', '1080P'] } };
+  assert.equal(resolveShotVideoResolution(stringOptionsSchema, '720p').value, '720P');
+});
