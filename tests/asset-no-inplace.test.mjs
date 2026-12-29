@@ -473,7 +473,7 @@ test('asset_main(action=ensure)：多个缺主图目标按 imageParallelism 并�
     runId: 'run-main-parallel', schemaVersion: 1, projectId: 'p1', canvasProjectId: 3301, groupId: 976,
     settings: { aspect: '9:16' }, assetsConfirmed: true,
   }, null, 2), 'utf8');
-  const targets = ['角色1', '角色2', '角色3', '角色4'].map((name, index) => ({
+  const targets = ['角色1', '角色2', '角色3', '角色4', '未选择角色'].map((name, index) => ({
     id: `a${index + 1}`, assetType: 'character', name, referenceImageUrl: null, referenceUserFileId: null,
   }));
   let active = 0;
@@ -517,7 +517,9 @@ test('asset_main(action=ensure)：多个缺主图目标按 imageParallelism 并�
   try {
     const { default: createMainTool } = await import('../lib/tools/asset-main.js');
     const tool = createMainTool({});
-    const r = await tool.execute({ runId: 'run-main-parallel', action: 'ensure' });
+    const r = await tool.execute({
+      runId: 'run-main-parallel', action: 'ensure', assetNames: ['角色1', '角色2', '角色3', '角色4'],
+    });
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.deepEqual(r.ensured, ['角色1', '角色2', '角色3', '角色4']);
     assert.equal(r.taskIds.length, 4);
