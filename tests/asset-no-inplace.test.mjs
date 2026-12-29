@@ -272,9 +272,9 @@ test('ensureAssetMainImage：主图生成完成后调用 generated-results/sync 
       base: BASE,
       token: 't',
       asset: { id: 'a1', assetType: 'character', name: '角色A' },
-      metadata: { defaultCharacterTemplateSlug: '12345' },
+      metadata: { defaultCharacterTemplateSlug: '12345', canvasProjectId: 3301 },
       tool: { id: 'tool-1', serviceId: 'svc-1', modelName: 'img-model' },
-      state: { projectId: 'p1', canvasProjectId: 3301, groupId: 976, settings: { aspect: '9:16' } },
+      state: { projectId: 'p1', groupId: 976, settings: { aspect: '9:16' } },
     });
     assert.equal(r.url, 'https://img/main.png');
     const sync = stub.calls.find((c) => c.path === '/api/v1/story-workbench/generated-results/sync');
@@ -465,5 +465,65 @@ test('asset_main(action=ensure)：主图生成后调用 generated-results/sync',
     assert.equal(sync.body.url, 'https://img/main.png');
     assert.equal(sync.body.userFileId, 'f-main');
     assert.equal(sync.body.idempotencyKey, 'p1:t-main:a1:f-main');
+  } finally { stub.restore(); }
+});
+
+test('asset_main(action=ensure)：多个缺主图目标按 imageParallelism 并发生成', async () => {
+  writeFileSync(join(TEST_HOME, '.dsh', 'storages', 'myreels-studio', 'run-main-parallel.json'), JSON.stringify({
+    runId: 'run-main-parallel', schemaVersion: 1, projectId: 'p1', canvasProjectId: 3301, groupId: 976,
+    settings: { aspect: '9:16' }, assetsConfirmed: true,
+  }, null, 2), 'utf8');
+  const targets = ['角色1', '角色2', '角色3', '角色4'].map((name, index) => ({
+    id: `a${index + 1}`, assetType: 'character', name, referenceImageUrl: null, referenceUserFileId: null,
+  }));
+  let active = 0;
+  let maxActive = 0;
+  let batchPosts = 0;
+  const stub = stubFetch(async (c) => {
+    if (c.method === 'GET' && c.path === '/api/v1/story-projects/p1/assets') {
+      return jsonRes(200, { success: true, data: { items: targets } });
+    }
+    if (c.method === 'GET' && c.path === '/api/v1/story-projects/p1') {
+      return jsonRes(200, { success: true, data: { id: 'p1', metadata: { ...PROJECT_METADATA, imageParallelism: 2 } } });
+    }
+    if (c.method === 'GET' && c.path === '/api/v1/tools') {
+      return jsonRes(200, { success: true, data: { items: [IMAGE_TOOL] } });
+    }
+    if (c.method === 'POST' && c.path === '/api/v1/story-projects/p1/assets/generate-batch') {
+      batchPosts += 1;
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      active -= 1;
+      const assetId = String(c.body?.assetIds?.[0] || '');
+      return jsonRes(200, { success: true, data: { items: [{ taskId: `t-${assetId}` }] } });
+    }
+    if (c.method === 'POST' && c.path.includes('/wiki-prompts/')) {
+      return jsonRes(200, { success: true, data: { items: [] } });
+    }
+    if (c.method === 'POST' && c.path === '/api/v1/tasks/stream') return jsonRes(404, { success: false });
+    if (c.method === 'GET' && /^\/api\/v1\/tasks\/t-a\d+$/.test(c.path)) {
+      return jsonRes(200, { success: true, data: { status: 'completed' } });
+    }
+    if (c.method === 'GET' && /^\/api\/v1\/story-assets\/a\d+$/.test(c.path)) {
+      const id = c.path.split('/').pop();
+      return jsonRes(200, { success: true, data: { id, referenceImageUrl: `https://img/${id}.png`, referenceUserFileId: `f-${id}` } });
+    }
+    if (c.method === 'POST' && c.path === '/api/v1/story-workbench/generated-results/sync') {
+      return jsonRes(200, { success: true, data: { syncStatus: 'synced' } });
+    }
+    return jsonRes(404, { success: false });
+  });
+  try {
+    const { default: createMainTool } = await import('../lib/tools/asset-main.js');
+    const tool = createMainTool({});
+    const r = await tool.execute({ runId: 'run-main-parallel', action: 'ensure' });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(r.ensured, ['角色1', '角色2', '角色3', '角色4']);
+    assert.equal(r.taskIds.length, 4);
+    assert.equal(batchPosts, 4);
+    assert.equal(maxActive, 2, '应按项目 imageParallelism=2 并发提交主图任务');
+    const syncs = stub.calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/story-workbench/generated-results/sync');
+    assert.equal(syncs.length, 4);
   } finally { stub.restore(); }
 });
