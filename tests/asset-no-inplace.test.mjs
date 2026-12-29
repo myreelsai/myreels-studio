@@ -527,3 +527,50 @@ test('asset_main(action=ensure)：多个缺主图目标按 imageParallelism 并�
     assert.equal(syncs.length, 4);
   } finally { stub.restore(); }
 });
+
+test('episode_add：优先继承项目当前 canvasProjectId，不继承旧 run 的过期画布', async () => {
+  const projectId = 'p-canvas-test';
+  writeFileSync(join(TEST_HOME, '.dsh', 'storages', 'myreels-studio', 'run-stale-canvas.json'), JSON.stringify({
+    runId: 'run-stale-canvas', schemaVersion: 1, projectId, canvasProjectId: 3230, groupId: 976,
+    stage: 'ANALYSIS_DONE',
+  }, null, 2), 'utf8');
+  const stub = stubFetch((c) => {
+    if (c.method === 'GET' && c.path === `/api/v1/story-projects/${projectId}`) {
+      return jsonRes(200, { success: true, data: { id: projectId, title: '画布继承测试', metadata: {
+        canvasProjectId: 3301, projectGroupId: 976, canvasProjectGroupId: 976,
+        harnessSettingsRequired: false, analysisReview: 'auto', defaultVideoRatio: '9:16', assetReview: 'auto',
+        defaultStyleWikiPrompt: { promptTemplate: '' }, defaultStyleWikiPromptIds: ['10001410'],
+        imageModelSlug: 'img-1', videoModelSlug: 'vid-1', scriptProcessingMode: '0', scriptAnalyzerScriptMode: '0',
+        scriptAnalysisTemplateSlug: '10001744', storyboardTemplateSlug: '10001474',
+      } } });
+    }
+    if (c.method === 'GET' && c.path === `/api/v1/story-projects/${projectId}/episodes`) {
+      return jsonRes(200, { success: true, data: { items: [] } });
+    }
+    if (c.method === 'POST' && c.path === `/api/v1/story-projects/${projectId}/episodes`) {
+      return jsonRes(200, { success: true, data: { id: 'ep-canvas' } });
+    }
+    if (c.method === 'POST' && c.path === '/api/v1/story-episodes/ep-canvas/scripts') {
+      return jsonRes(200, { success: true, data: { id: 'sc-canvas' } });
+    }
+    if (c.method === 'POST' && c.path === '/api/v1/story-scripts/sc-canvas/analyze') {
+      return jsonRes(200, { success: true, data: { task: { id: 'task-canvas' }, run: { status: 'queued' } } });
+    }
+    if (c.method === 'GET' && c.path === '/api/v1/users/me') {
+      return jsonRes(200, { success: true, data: { id: 100081, username: 'test' } });
+    }
+    return jsonRes(404, { success: false });
+  });
+  try {
+    const { default: createEpisodeAdd } = await import('../lib/tools/episode-add.js');
+    const tool = createEpisodeAdd({});
+    const r = await tool.execute({
+      projectId, episodeNo: 14, script: '第14集\n\n【14-1 日 外 测试】\n人物：甲\n△甲走入。\n甲：你好。\n',
+      analysisReview: 'auto', confirmAnalysis: true,
+    });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const created = JSON.parse((await import('node:fs')).readFileSync(r.statePath, 'utf8'));
+    assert.equal(created.canvasProjectId, 3301, '新 run 应继承项目当前 canvasProjectId');
+    assert.equal(created.groupId, 976);
+  } finally { stub.restore(); }
+});
