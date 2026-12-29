@@ -170,3 +170,75 @@ test('generateAssetVoice warns when auto-trim failed and the original long audio
     globalThis.fetch = originalFetch;
   }
 });
+
+test('generateAssetVoice resolves project voice folder for generated sample upload', async () => {
+  const trimFolders = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    const method = String(options.method || 'GET').toUpperCase();
+    if (target.endsWith('/api/v1/story-projects/proj-1/assets/generate-batch')) return jsonResponse({ success: true, data: { items: [{ taskId: 'task-audio-folder' }] } });
+    if (target.endsWith('/api/v1/tasks/task-audio-folder')) return jsonResponse({ success: true, data: { status: 'completed', resultUrls: [{ url: 'https://cdn.test/private/1/audio_folder.mp3', s3Info: { r2_object_key: 'private/1/audio_folder.mp3', file_type: 'audio/mpeg' }, mediaInfo: { duration: 12 } }] } });
+    if (target.includes('/api/v1/user-files?limit=100&file_type=audio')) return jsonResponse({ success: true, data: [{ id: 558, r2_object_key: 'private/1/audio_folder.mp3' }] });
+    if (target.includes('/api/v1/user-files?limit=50')) return jsonResponse({ success: true, data: [] });
+    if (target.includes('/api/v1/user-files/folders?parent_id=all&canvasProjectId=3301')) {
+      return jsonResponse({ success: true, data: [{ id: 444, folder_scope: 'canvas', canvas_project_id: 3301, folder_key: 'voice', is_deleted: 0 }] });
+    }
+    if (target.endsWith('/api/v1/story-assets/asset-1') && method === 'GET') return jsonResponse({ success: true, data: { id: 'asset-1', name: '阿福', referenceImageUrl: 'private/100081/image_old.png', referenceUserFileId: 69003 } });
+    if (target.endsWith('/api/v1/story-assets/asset-1/voice-binding')) return jsonResponse({ success: true });
+    return jsonResponse({ success: false, message: `unexpected ${method} ${target}` }, 500);
+  };
+  try {
+    const result = await generateAssetVoice({
+      base: 'https://api.test', token: 't',
+      asset: { id: 'asset-1', name: '阿福', gender: '男', age: '25', referenceImageUrl: 'private/100081/image_old.png', referenceUserFileId: 69003 },
+      projectId: 'proj-1', metadata: { defaultVoiceModel: 'seed-audio-1.0', canvasProjectId: 3301 }, tools: TOOLS,
+      sampleText: '你好，我是阿福。', intervalMs: 1, maxRounds: 1,
+      trimSample: async (b, t, id, seconds, folder) => { trimFolders.push(folder); return { fileId: 900, durationSec: 10 }; },
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual(trimFolders, [{ canvasProjectId: 3301, folderId: 444 }]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('generateAssetVoice imports unregistered audio into the project voice folder', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    const method = String(options.method || 'GET').toUpperCase();
+    calls.push({ method, target, body: options.body ? String(options.body) : '' });
+    if (target.endsWith('/api/v1/story-projects/proj-1/assets/generate-batch')) return jsonResponse({ success: true, data: { items: [{ taskId: 'task-audio-import-folder' }] } });
+    if (target.endsWith('/api/v1/tasks/task-audio-import-folder')) return jsonResponse({ success: true, data: { status: 'completed', resultUrls: [{ url: 'https://cdn.test/private/1/audio_import.mp3', s3Info: { r2_object_key: 'private/1/audio_import.mp3', file_type: 'audio/mpeg' }, mediaInfo: { duration: 8 } }] } });
+    if (target.includes('/api/v1/user-files?limit=100&file_type=audio')) return jsonResponse({ success: true, data: [] });
+    if (target.includes('/api/v1/user-files?limit=50')) return jsonResponse({ success: true, data: [] });
+    if (target === 'https://cdn.test/private/1/audio_import.mp3') return new Response(Buffer.from('fake-mp3-bytes'), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    if (target.includes('/api/v1/user-files/folders?parent_id=all&canvasProjectId=3301')) {
+      return jsonResponse({ success: true, data: [{ id: 444, folder_scope: 'canvas', canvas_project_id: 3301, folder_key: 'voice', is_deleted: 0 }] });
+    }
+    if (target.endsWith('/api/v1/user-files/upload')) return jsonResponse({ success: true, data: { uploadUrl: 'https://upload.test/put', objectKey: 'private/1/uploaded.mp3' }, objectKey: 'private/1/uploaded.mp3' });
+    if (target === 'https://upload.test/put') return new Response('', { status: 200, headers: { etag: 'etag-1' } });
+    if (target.endsWith('/api/v1/user-files/upload/confirm')) return jsonResponse({ success: true, data: { id: 778 } });
+    if (target.endsWith('/api/v1/story-assets/asset-1') && method === 'GET') return jsonResponse({ success: true, data: { id: 'asset-1', name: '阿福', referenceImageUrl: 'private/100081/image_old.png', referenceUserFileId: 69003 } });
+    if (target.endsWith('/api/v1/story-assets/asset-1/voice-binding')) return jsonResponse({ success: true });
+    return jsonResponse({ success: false, message: `unexpected ${method} ${target}` }, 500);
+  };
+  try {
+    const result = await generateAssetVoice({
+      base: 'https://api.test', token: 't',
+      asset: { id: 'asset-1', name: '阿福', gender: '男', age: '25', referenceImageUrl: 'private/100081/image_old.png', referenceUserFileId: 69003 },
+      projectId: 'proj-1', metadata: { defaultVoiceModel: 'seed-audio-1.0', canvasProjectId: 3301 }, tools: TOOLS,
+      sampleText: '你好，我是阿福。', intervalMs: 1, maxRounds: 1,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const confirm = calls.find((c) => c.target.endsWith('/api/v1/user-files/upload/confirm'));
+    assert.ok(confirm, '缺少音频登记请求');
+    const confirmBody = JSON.parse(confirm.body);
+    assert.equal(confirmBody.canvasProjectId, 3301);
+    assert.equal(confirmBody.folderId, 444);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

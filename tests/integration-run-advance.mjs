@@ -168,6 +168,10 @@ const server = http.createServer(async (req, res) => {
       w.events.push(`settle:${shotId}`);
       return send({ data: { ok: true } });
     }
+    if (req.method === 'POST' && p === '/api/v1/story-workbench/generated-results/sync') {
+      w.syncBodies.push(body);
+      return send({ success: true, data: { syncStatus: 'synced' } });
+    }
       // 平台聚合 SSE 端点：本 mock 服务不实现流式响应，显式 404 让插件降级到 HTTP 轮询。
       if (req.method === 'POST' && p === '/api/v1/tasks/stream') {
         return send({ success: false, error: { code: 'SSE_NOT_AVAILABLE' } }, 404);
@@ -204,6 +208,7 @@ function resetWorld({ shots = 4, vp = 2, ruleForShot = () => 'complete1' } = {})
     posts: 0,
     shotPuts: [],
     postBodies: [],
+    syncBodies: [],
     assets: [],
     variants: {},
     variantCalls: 0,
@@ -226,6 +231,7 @@ function writeState(patch = {}) {
     projectTitle: 'ITEST',
     episodeId: 'ep1',
     episodeNo: 1,
+    canvasProjectId: 3230,
     taskId: 'analysis-1',
     scriptText: '测试剧本',
     stage: 'ASSETS_DONE',
@@ -283,6 +289,17 @@ function report(name, ok, detail = '') {
   report('S1 分镜 metadata 保留', keepOk, JSON.stringify(world.shotPuts[0]?.body?.metadata));
   // no duplicate video submissions per shot
   report('S1 每镜仅提交一次', world.postBodies.every((b) => (b.shotIds || []).length === 1) && new Set(world.postBodies.map((b) => b.shotIds[0])).size === 4, `shotIds=${world.postBodies.map((b) => b.shotIds[0]).join(',')}`);
+  const syncOk = world.syncBodies.length === 4 && world.syncBodies.every((b) => (
+    b.targetType === 'shot_output'
+    && b.storyProjectId === 'p1'
+    && b.canvasProjectId === 3230
+    && b.shotId && b.outputId && b.userFileId
+    && b.outputType === 'video'
+    && b.sourceRefType === 'story_shot_output'
+    && b.sourceRefId === b.outputId
+    && b.idempotencyKey === `p1:${b.taskId}:${b.outputId}:${b.userFileId}`
+  ));
+  report('S1 分镜完成后调用 generated-results/sync 写文件引用', syncOk, `sync=${world.syncBodies.length} sample=${JSON.stringify(world.syncBodies[0] || null)}`);
 }
 
 // ── Scenario 2: staggered completion: done #1 triggers backfill while #2 still running ──
