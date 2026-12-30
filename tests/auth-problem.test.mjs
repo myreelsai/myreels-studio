@@ -1,6 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { describeAuthProblem } from '../lib/core/auth-problem.js';
+
+const AUTH_MODULE = new URL('../lib/core/auth.js', import.meta.url).href;
+const CLIENT_SOURCE = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+
+/** 在与宿主隔离的临时 home 里执行登录态脚本，模拟首次安装/正常登录/退出等流程。 */
+function runAuthScriptInFreshHome(authJson, bodyLines) {
+  const home = mkdtempSync(join(tmpdir(), 'myreels-auth-first-install-'));
+  if (authJson) {
+    const dir = join(home, '.dsh', 'storages', 'myreels-studio');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'auth.json'), JSON.stringify(authJson), 'utf8');
+  }
+  const code = [
+    `import { authStatus, beginOAuthLogin, consumeOAuthState, saveOAuthSession, logoutAuthSession, resumeAuthSession, loginToken } from ${JSON.stringify(AUTH_MODULE)};`,
+    'const out = {};',
+    ...bodyLines,
+    'process.stdout.write(JSON.stringify(out));',
+  ].join('\n');
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', code], {
+    env: { ...process.env, HOME: home, USERPROFILE: home },
+    encoding: 'utf8',
+  });
+  return JSON.parse(out);
+}
+
+/** 读取临时 home 下的登录态，不触发任何网络请求。 */
+function readStatusInFreshHome(authJson) {
+  return runAuthScriptInFreshHome(authJson, ['out.status = authStatus();']).status;
+}
 
 test('正常登录 + 有项目：不报问题', () => {
   assert.equal(describeAuthProblem({ tenantUserId: '30', remoteProjectCount: 3, localRunCount: 5 }), null);
@@ -81,4 +114,122 @@ test('子账号接口 403（父账号非 TVIP）：报无权限而不是接口�
   assert.equal(p?.code, 'SUBACCOUNT_FORBIDDEN');
   assert.match(p.message, /403/);
   assert.match(p.hint, /主账号|会员/);
+});
+
+test('首次安装：没有 auth.json 时应为未登录', () => {
+  const status = readStatusInFreshHome(null);
+  assert.equal(status.hasToken, false);
+  assert.equal(status.hasRefreshToken, false);
+  assert.equal(status.loggedOut, true);
+  assert.equal(status.userId, '');
+});
+
+test('退出登录：显式 loggedOut=true 且无凭据时应为未登录', () => {
+  const status = readStatusInFreshHome({ loggedOut: true, accessToken: '', refreshToken: '' });
+  assert.equal(status.loggedOut, true);
+});
+
+test('仅有 refreshToken：仍视为可恢复会话，不显示未登录', () => {
+  const status = readStatusInFreshHome({ loggedOut: false, refreshToken: 'refresh-only' });
+  assert.equal(status.hasToken, false);
+  assert.equal(status.hasRefreshToken, true);
+  assert.equal(status.loggedOut, false);
+});
+
+test('仅有 refreshToken：刷新成功后恢复正常登录态', () => {
+  const out = runAuthScriptInFreshHome({ loggedOut: false, refreshToken: 'refresh-only' }, [
+    "globalThis.fetch = async () => new Response(JSON.stringify({ success: true, data: { accessToken: 'refreshed-access', refreshToken: 'refreshed-refresh' } }), { status: 200, headers: { 'content-type': 'application/json' } });",
+    "out.token = await loginToken('https://api.myreels.tv', {});",
+    'out.status = authStatus();',
+    "out.loggedInToken = await loginToken('https://api.myreels.tv', {});",
+  ]);
+  assert.equal(out.token, 'refreshed-access');
+  assert.equal(out.status.loggedOut, false);
+  assert.equal(out.status.hasToken, true);
+  assert.equal(out.status.hasRefreshToken, true);
+  assert.equal(out.loggedInToken, 'refreshed-access');
+});
+
+test('正常登录：有 accessToken 时为已登录', () => {
+  const status = readStatusInFreshHome({ loggedOut: false, accessToken: 'access-token' });
+  assert.equal(status.hasToken, true);
+  assert.equal(status.loggedOut, false);
+});
+
+test('面板登录态判定同时要求 loggedOut=false 且存在凭据', () => {
+  assert.match(CLIENT_SOURCE, /data\.auth\?\.hasToken \|\| data\.auth\?\.hasRefreshToken/);
+  assert.match(CLIENT_SOURCE, /loggedOut = !data\.auth \|\| data\.auth\.loggedOut === true \|\| !authHasCredential/);
+  assert.match(CLIENT_SOURCE, /polledHasCredential/);
+});
+
+test('正常 SSO 登录流程：发起登录未登录，授权落库后恢复已登录', () => {
+  const out = runAuthScriptInFreshHome(null, [
+    'const state = beginOAuthLogin();',
+    'out.pending = authStatus();',
+    "out.pendingToken = await loginToken('https://api.myreels.tv', {});",
+    'out.stateAccepted = consumeOAuthState(state);',
+    "saveOAuthSession({ accessToken: 'access-a', refreshToken: 'refresh-a', userId: '100081', username: 'tester', provider: 'myreels' });",
+    'out.loggedIn = authStatus();',
+    "out.loggedInToken = await loginToken('https://api.myreels.tv', {});",
+  ]);
+  assert.equal(out.pending.loggedOut, true);
+  assert.equal(out.pending.hasToken, false);
+  assert.equal(out.pendingToken, '');
+  assert.equal(out.stateAccepted, true);
+  assert.equal(out.loggedIn.loggedOut, false);
+  assert.equal(out.loggedIn.hasToken, true);
+  assert.equal(out.loggedIn.userId, '100081');
+  assert.equal(out.loggedIn.username, 'tester');
+  assert.equal(out.loggedInToken, 'access-a');
+});
+
+test('重新登录：发起后旧凭据不会被视为可用，授权成功后恢复', () => {
+  const out = runAuthScriptInFreshHome(null, [
+    "saveOAuthSession({ accessToken: 'access-a', refreshToken: 'refresh-a', userId: '1', username: 'u' });",
+    'const state = beginOAuthLogin();',
+    'out.cancelled = authStatus();',
+    "out.cancelledToken = await loginToken('https://api.myreels.tv', {});",
+    'out.accepted = consumeOAuthState(state);',
+    "saveOAuthSession({ accessToken: 'access-b', refreshToken: 'refresh-b', userId: '1', username: 'u' });",
+    'out.relogged = authStatus();',
+    "out.reloggedToken = await loginToken('https://api.myreels.tv', {});",
+  ]);
+  assert.equal(out.cancelled.loggedOut, true);
+  assert.equal(out.cancelledToken, '');
+  assert.equal(out.accepted, true);
+  assert.equal(out.relogged.loggedOut, false);
+  assert.equal(out.relogged.hasToken, true);
+  assert.equal(out.reloggedToken, 'access-b');
+});
+
+test('退出登录后凭据清空，不能自动登录，重新授权后恢复', () => {
+  const out = runAuthScriptInFreshHome(null, [
+    "saveOAuthSession({ accessToken: 'access-a', refreshToken: 'refresh-a', userId: '1', username: 'u' });",
+    'logoutAuthSession();',
+    'out.loggedOut = authStatus();',
+    "out.loggedOutToken = await loginToken('https://api.myreels.tv', {});",
+    'const state = beginOAuthLogin();',
+    'consumeOAuthState(state);',
+    "saveOAuthSession({ accessToken: 'access-c', userId: '1', username: 'u' });",
+    'out.back = authStatus();',
+    "out.backToken = await loginToken('https://api.myreels.tv', {});",
+  ]);
+  assert.equal(out.loggedOut.loggedOut, true);
+  assert.equal(out.loggedOut.hasToken, false);
+  assert.equal(out.loggedOut.hasRefreshToken, false);
+  assert.equal(out.loggedOutToken, '');
+  assert.equal(out.back.loggedOut, false);
+  assert.equal(out.back.hasToken, true);
+  assert.equal(out.backToken, 'access-c');
+});
+
+test('仅 resumeAuthSession 不写入凭据：仍保持未登录', () => {
+  const out = runAuthScriptInFreshHome(null, [
+    'resumeAuthSession();',
+    'out.status = authStatus();',
+    "out.token = await loginToken('https://api.myreels.tv', {});",
+  ]);
+  assert.equal(out.status.loggedOut, true);
+  assert.equal(out.status.hasToken, false);
+  assert.equal(out.token, '');
 });

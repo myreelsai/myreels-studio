@@ -106,7 +106,8 @@ window.__ModuleLoader__.load({
               const nextPoints = Number.isFinite(Number(json?.pointsBalance))
                 ? Number(json.pointsBalance)
                 : null;
-              const shouldRetryPoints = Boolean(json?.auth && !json.auth.loggedOut)
+              const responseHasCredential = Boolean(json?.auth?.hasToken || json?.auth?.hasRefreshToken);
+              const shouldRetryPoints = Boolean(json?.auth && !json.auth.loggedOut && responseHasCredential)
                 && !json?.authProblem
                 && (nextPoints === null || nextPoints === 0);
               if (!shouldRetryPoints) pointsRetryRef.current = 0;
@@ -369,7 +370,8 @@ window.__ModuleLoader__.load({
             try {
               const res = await fetch('/plugins/myreels-studio/runs', { headers: { Accept: 'application/json' } });
               const json = await res.json();
-              if (!stopped && json?.auth && !json.auth.loggedOut) {
+            const polledHasCredential = Boolean(json?.auth?.hasToken || json?.auth?.hasRefreshToken);
+            if (!stopped && json?.auth && json.auth.loggedOut !== true && polledHasCredential) {
                 setAuthOpen(false);
                 markAuthenticated();
                 load();
@@ -400,7 +402,8 @@ window.__ModuleLoader__.load({
         }, []);
 
         const formatNumber = (value) => Number.isFinite(Number(value)) ? Number(value).toLocaleString('zh-CN') : '--';
-        const loggedOut = !data.auth || data.auth.loggedOut === true;
+        const authHasCredential = Boolean(data.auth?.hasToken || data.auth?.hasRefreshToken);
+        const loggedOut = !data.auth || data.auth.loggedOut === true || !authHasCredential;
         const authPending = Boolean(data.loading) && !data.auth;
         const quota = loggedOut ? null : (data.profile?.quota || null);
         const authIdentity = data.auth?.operatorType === 'subaccount'
