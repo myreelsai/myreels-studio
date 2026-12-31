@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/myreels-studio',
+  id: '@myreels/myreels-studio',
   factory(require) {
     const React = require('react');
     const h = React.createElement;

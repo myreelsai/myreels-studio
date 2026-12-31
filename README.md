@@ -10,19 +10,33 @@ MyReels Studio 是用于 DeepSeek Harness 的短剧制作插件，把剧本分�
 
 ## 安装
 
-仓库地址（公开）：`https://github.com/myreelsai/myreels-studio`
+npm 包（推荐，走 npm 镜像，安装更稳定）：`@myreels/myreels-studio`
 
 推荐直接对 agent 说：
 
-> 从 `https://github.com/myreelsai/myreels-studio` 安装 MyReels Studio 插件
+> 安装 `@myreels/myreels-studio` 这个 DSH 插件
 
-也可以在 DSH 的「插件管理 → 添加插件」中填写完整 GitHub 地址，或在会话中执行：
+也可以在 DSH 的「插件管理 → 添加插件」中填写包名 `@myreels/myreels-studio`，或在会话中执行：
+
+```text
+plugin_manager install_bundle target = @myreels/myreels-studio
+```
+
+命令行方式（`dsh web` 或指定 profile）：
+
+```bash
+dsh plugin --profile web add @myreels/myreels-studio
+```
+
+仓库地址（公开，备用来源）：`https://github.com/myreelsai/myreels-studio`
+
+如果网络无法访问 npm，也可以安装 GitHub 仓库：
 
 ```text
 plugin_manager install_bundle target = https://github.com/myreelsai/myreels-studio
 ```
 
-不要只填 `myreels-studio`：这是仓库名，不是已发布的 npm 包名，DSH 按包名搜索时会找不到。
+注意不要只填 `myreels-studio`：这是仓库名，npm 包名带 scope，是 `@myreels/myreels-studio`。
 
 如果网络安装提示 `connection to github.com timed out`，可以改用本地安装：
 
@@ -37,7 +51,7 @@ cd myreels-studio
 plugin_manager install_bundle target = <本地 myreels-studio 目录>
 ```
 
-已有旧版 `@local/myreels-studio` 时，先 `remove_bundle` 再安装 GitHub 版本。如果报 `ERR_PNPM_EPERM rename ...`，说明旧插件仍被 DSH 占用：先卸载旧插件并重启 DSH，再重新安装。安装后刷新 DSH，左侧栏会出现 **MyReels Studio**（胶片图标）。
+已有旧版 `@local/myreels-studio` 时，先 `remove_bundle` 再安装新版（`@myreels/myreels-studio`）。如果报 `ERR_PNPM_EPERM rename ...`，说明旧插件仍被 DSH 占用：先卸载旧插件并重启 DSH，再重新安装。安装后刷新 DSH，左侧栏会出现 **MyReels Studio**（胶片图标）。
 
 ### 更新
 

@@ -4,7 +4,7 @@
 # 需要指向自定义/测试环境时再填 baseUrl，它会覆盖 api/auth/gen 三个地址。
 - insert:
     - id: myreels-studio
-      name: "@local/myreels-studio"
+      name: "@myreels/myreels-studio"
       config:
         site: tv
         publicApiKey: ""

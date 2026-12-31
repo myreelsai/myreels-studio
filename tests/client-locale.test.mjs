@@ -21,7 +21,7 @@ function loadPlugin() {
     throw new Error(`unexpected require: ${name}`)
   }
   new Function('window', 'require', SOURCE)(window, require)
-  assert.equal(loaded?.id, '@local/myreels-studio')
+  assert.equal(loaded?.id, '@myreels/myreels-studio')
   return loaded.factory(require)
 }
 

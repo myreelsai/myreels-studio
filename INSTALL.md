@@ -12,7 +12,29 @@ https://github.com/myreelsai/myreels-studio
 
 ## 2. 安装到当前 DSH profile
 
-### 方式一：DSH 网络安装
+### 方式一：npm 安装（推荐）
+
+在「插件管理 → 添加插件」中填写：
+
+```text
+@myreels/myreels-studio
+```
+
+或：
+
+```text
+plugin_manager
+  action = install_bundle
+  target = @myreels/myreels-studio
+```
+
+命令行方式：
+
+```bash
+dsh plugin --profile <profile> add @myreels/myreels-studio
+```
+
+### 方式二：DSH GitHub 网络安装
 
 在「插件管理 → 添加插件」中填写：
 
@@ -30,7 +52,7 @@ plugin_manager
 
 如果提示 `connection to github.com timed out`，说明网络到 GitHub 不稳定，改用本地安装。
 
-### 方式二：克隆后本地安装
+### 方式三：克隆后本地安装
 
 ```bash
 git clone https://github.com/myreelsai/myreels-studio.git
@@ -62,7 +84,7 @@ plugin_manager
 ```text
 plugin_manager
   action = remove_bundle
-  target = @local/myreels-studio
+  target = @local/myreels-studio   # 更早的本地开发版；新版包名为 @myreels/myreels-studio
 ```
 
 再安装新版本。

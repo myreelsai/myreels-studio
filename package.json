@@ -1,5 +1,5 @@
 {
-  "name": "@local/myreels-studio",
+  "name": "@myreels/myreels-studio",
   "version": "0.1.70",
   "description": "MyReels Studio: short-drama production plugin",
   "type": "module",
