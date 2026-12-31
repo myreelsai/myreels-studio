@@ -69,8 +69,9 @@ test('generateAssetVoice trims a long audio sample to 10s, binds the trimmed fil
     assert.ok(calls.some((c) => c.method === 'DELETE' && c.target.endsWith('/api/v1/user-files/777')), '绑定裁剪样本后原始长音频应删除');
     const submit = JSON.parse(calls.find((c) => c.target.endsWith('/assets/generate-batch')).body);
     const prompt = submit.generationTaskConfig.userInput.prompt;
-    assert.ok(prompt.startsWith('你好，我是苏明漪。'));
+    assert.ok(prompt.includes('你好，我是苏明漪。'));
     assert.ok(speechChars(prompt) >= 28, `朗读文本应足够长以避免过短样本: ${prompt}`);
+    assert.match(prompt, /总时长约 7 秒（不少于 5 秒，不超过 10 秒）/, 'seed-audio 这类由提示词控制时长的模型要写明时长要求');
   } finally {
     globalThis.fetch = originalFetch;
   }

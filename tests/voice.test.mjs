@@ -674,6 +674,12 @@ test('voice tool picker prefers the project default audio model, then known work
   assert.equal(findVoiceTool(tools, { defaultVoiceModel: '在字面里不存在' }).modelName, 'seed-tts-3.0');
   assert.equal(findVoiceTool(tools, { defaultVoiceModel: 'inworld-voices-design' }).modelName, 'inworld-voices-design');
   assert.equal(findVoiceTool([{ id: 'x', tags: ['t2i'] }], {}), null);
+  // 项目默认是“音频生成”模型（会生成音乐/音效）时，音色样本改用真正的 TTS 人声模型
+  const withAudioGen = [
+    { id: 't-audio-gen', tags: ['t2a'], modelName: 'seed-audio-1.0', userInputSchema: { prompt: { description: '时长由提示词控制，没有独立时长参数。请明确写出“总时长不超过 X 秒”' } } },
+    { id: 't-audio-b', tags: ['t2a'], modelName: 'seed-tts-3.0' },
+  ];
+  assert.equal(findVoiceTool(withAudioGen, { defaultVoiceModel: 'seed-audio-1.0' }).modelName, 'seed-tts-3.0');
 });
 
 test('doubao speaker picker matches character gender and age', () => {
@@ -686,6 +692,17 @@ test('doubao speaker picker matches character gender and age', () => {
   assert.equal(pickDoubaoSpeaker(speakers, { gender: '女', age: '5岁' }).VoiceType, 'female_child');
   assert.equal(pickDoubaoSpeaker(speakers, { gender: '男', age: '40岁' }).VoiceType, 'male_adult');
   assert.equal(pickDoubaoSpeaker([], { gender: '女' }), null);
+  const described = [
+    { VoiceType: 'mature_male', Gender: '男', Age: '青年', Languages: [{ Language: 'zh-cn' }], Description: '声音磁性、成熟理性，做事有条理' },
+    { VoiceType: 'neighbor_male', Gender: '男', Age: '青年', Languages: [{ Language: 'zh-cn' }], Description: '声线干净清爽、语气亲切，阳光开朗的少年音' },
+  ];
+  assert.equal(pickDoubaoSpeaker(described, { gender: '男', age: '20岁出头', personality: '老实木讷、话少' }).VoiceType, 'neighbor_male');
+  // 年龄档优先于性格特质：40 岁温柔女角不能被“温柔”拉去选青年音色
+  const agePriority = [
+    { VoiceType: 'young_female', Gender: '女', Age: '青年', Languages: [{ Language: 'zh-cn' }], Description: '温柔治愈，邻家女孩' },
+    { VoiceType: 'mid_female', Gender: '女', Age: '中年', Languages: [{ Language: 'zh-cn' }], Description: '沉稳大气' },
+  ];
+  assert.equal(pickDoubaoSpeaker(agePriority, { gender: '女', age: '40岁', personality: '温柔体贴' }).VoiceType, 'mid_female');
 });
 
 test('doubao speaker picker prefers Chinese voices over other languages', () => {
@@ -696,6 +713,16 @@ test('doubao speaker picker prefers Chinese voices over other languages', () => 
   assert.equal(pickDoubaoSpeaker(speakers, { gender: '女', age: '5岁' }).VoiceType, 'zh_young_female');
   const noZh = speakers.filter((s) => s.VoiceType.startsWith('en_'));
   assert.equal(pickDoubaoSpeaker(noZh, { gender: '女', age: '5岁' }).VoiceType, 'en_child_girl');
+});
+
+test('性别写成“男性/女性”也按性别选音色', () => {
+  const speakers = [
+    { VoiceType: 'f', Gender: '女', Age: '青年', Description: '温柔亲切' },
+    { VoiceType: 'm', Gender: '男', Age: '青年', Description: '沉稳' },
+  ];
+  assert.equal(pickDoubaoSpeaker(speakers, { gender: '男性', age: '20岁' }).VoiceType, 'm');
+  assert.equal(pickDoubaoSpeaker([...speakers].reverse(), { gender: '女性', age: '20岁' }).VoiceType, 'f');
+  assert.ok(pickDoubaoSpeaker(speakers, { gender: '男女皆有' }));
 });
 
 test('task result object keys fall back to the signed url path', () => {

@@ -49,6 +49,17 @@ function restoreFakeClock() {
   return fakeOffset;
 }
 
+// 3 秒静音 WAV（8kHz/8bit/单声道），用于音色时长检查。
+const VOICE_WAV = (() => {
+  const samples = 8000 * 3;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0); header.writeUInt32LE(36 + samples, 4); header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(8000, 24); header.writeUInt32LE(8000, 28); header.writeUInt16LE(1, 32); header.writeUInt16LE(8, 34);
+  header.write('data', 36); header.writeUInt32LE(samples, 40);
+  return Buffer.concat([header, Buffer.alloc(samples, 128)]);
+})();
+
 const server = http.createServer(async (req, res) => {
   const send = (obj, status = 200) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -176,6 +187,12 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/v1/tasks/stream') {
         return send({ success: false, error: { code: 'SSE_NOT_AVAILABLE' } }, 404);
       }
+    if (req.method === 'GET' && p === '/api/v1/user-files/download/901') return send({ data: `${BASE}/media/voice901.wav` });
+    if (req.method === 'GET' && p === '/media/voice901.wav') {
+      w.voiceDownloads = (w.voiceDownloads || 0) + 1;
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': VOICE_WAV.length });
+      return res.end(VOICE_WAV);
+    }
       w.unknown.push(`${req.method} ${req.url}`);
     return send({ error: 'not found', path: p }, 404);
   } catch (error) {
@@ -685,6 +702,38 @@ function report(name, ok, detail = '') {
     && (r.blockers || []).some((b) => /不支持覆盖 resolution/.test(b));
   report('S17 videoParams 未知字段/受保护字段拦截', ok,
     `stage=${r.stage} ok=${r.ok} posts=${world.posts} blockers=${JSON.stringify(r.blockers)}`);
+}
+
+// ── Scenario 18: 续查/再次提交时不重复下载同一份音色样本（时长只测一次），参考音频照常注入 ──
+{
+  const { probeMediaDurationSecAsync } = await import('../lib/media/ffmpeg.js');
+  const probeFile = join(ROOT, 'probe.wav');
+  writeFileSync(probeFile, VOICE_WAV);
+  if (!(await probeMediaDurationSecAsync(probeFile) > 0)) {
+    report('S18 音色样本只下载一次', true, '本机没有 ffprobe，跳过');
+  } else {
+    const downloads = [];
+    const injected = [];
+    for (let i = 0; i < 2; i += 1) {
+      resetWorld({ shots: 1, vp: 2, ruleForShot: () => 'complete1' });
+      world.shots[0].prompt = '镜头1：庭院，徐牧：{你怎么回来了？}';
+      world.assets = [{ id: 'a1', name: '徐牧', assetType: 'character', attributes: { voice: 'story-user-file:901', voiceName: '徐牧样本' } }];
+      world.videoSchemaOverride = {
+        aspect_ratio: { type: 'string', default: '9:16' },
+        duration: { options: [{ value: 5 }, { value: 10 }] },
+        prompt: { maxLength: 4000 },
+        images: { maxFiles: 4 },
+        audios: { maxFiles: 3, description: '参考音频，单段 2–45 秒' },
+      };
+      writeFileSync(authFile, JSON.stringify({ accessToken: `itest-token-s18-${i}`, apiBaseUrl: BASE, loggedOut: false, updatedAt: new Date().toISOString() }), 'utf8');
+      writeState();
+      await tool.execute({ runId: 'run-it', stage: 'shots' });
+      downloads.push(world.voiceDownloads || 0);
+      injected.push(JSON.stringify(world.postBodies[0] || {}).includes('voice901.wav'));
+    }
+    report('S18 音色样本只下载一次', downloads[0] === 1 && downloads[1] === 0 && injected.every(Boolean),
+      `downloads=${downloads.join('/')} injected=${injected.join('/')}`);
+  }
 }
 
 await new Promise((resolve) => server.close(resolve));
